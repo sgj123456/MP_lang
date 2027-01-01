@@ -2260,6 +2260,36 @@ fn completion_module_exports_inside_closed_string_index() {
 }
 
 #[test]
+fn goto_definition_ignores_non_binding_identifiers_and_resolves_deferred_lets() {
+    let definition = MpDefinition::new();
+    let property = "let x = 1\nlet obj = { x: 2 }\nobj.x\n";
+    assert!(
+        definition
+            .goto_definition(property, Position::new(2, 4), "file:///main.mp")
+            .is_none()
+    );
+    assert!(
+        definition
+            .goto_definition(property, Position::new(1, 12), "file:///main.mp")
+            .is_none()
+    );
+    let struct_field = "let x = 1\nstruct Point { x }\n";
+    assert!(
+        definition
+            .goto_definition(struct_field, Position::new(1, 15), "file:///main.mp")
+            .is_none()
+    );
+
+    let deferred = "let f = fn() { later }\nlet later = 42\n";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(deferred, Position::new(0, 17), "file:///main.mp")
+    else {
+        panic!("expected deferred top-level definition");
+    };
+    assert_eq!(location.range.start, Position::new(1, 4));
+}
+
+#[test]
 fn goto_definition_resolves_locals_shadowing_builtins() {
     let definition = MpDefinition::new();
     let top = "let print = 1\nprint\n";

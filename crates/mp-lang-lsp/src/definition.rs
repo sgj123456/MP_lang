@@ -76,28 +76,7 @@ impl MpDefinition {
             return None;
         }
 
-        let mut symbols: HashMap<String, Vec<Span>> = HashMap::new();
-        collect_stmt_definitions(&document.ast, &mut symbols);
-
-        let uri = Uri::from_str(uri).ok()?;
-        let spans = symbols.get(&target_name)?;
-
-        let mut candidates: Vec<Span> = spans
-            .iter()
-            .copied()
-            .filter(|s| s.line < line || (s.line == line && s.column <= col))
-            .collect();
-        candidates.sort_by_key(|s| (s.line, s.column));
-
-        let best = candidates.last().copied().or_else(|| {
-            // Forward reference to a function/struct declared later.
-            spans.iter().copied().min_by_key(|s| (s.line, s.column))
-        })?;
-
-        Some(GotoDefinitionResponse::Scalar(Location {
-            uri,
-            range: name_range(best, &target_name),
-        }))
+        None
     }
 
     /// Like `goto_definition`, but falls back to matching top-level/declaration

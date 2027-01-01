@@ -173,8 +173,26 @@ impl MpRename {
         let index = build_index(content)?;
         let document = parse_document(content);
         let token = identifier_token_at(&document.tokens, position)?;
-        let id = *index.spans.get(&(token.span.line, token.span.column))?;
-        let binding = &index.bindings[id];
+        let TokenKind::Identifier(name) = &token.kind else {
+            return None;
+        };
+        let binding = if let Some(&id) = index.spans.get(&(token.span.line, token.span.column)) {
+            &index.bindings[id]
+        } else {
+            // Unresolved references (such as a deferred closure referring to a
+            // later top-level `let`) may still resolve to a top-level binding.
+            if !index
+                .free_references
+                .get(name)
+                .is_some_and(|spans| spans.contains(&token.span))
+            {
+                return None;
+            }
+            index
+                .bindings
+                .iter()
+                .find(|binding| binding.global && binding.renameable && binding.name == *name)?
+        };
         let span = binding.occurrences.first().copied()?;
         let uri = Uri::from_str(uri).ok()?;
         Some(Location {
