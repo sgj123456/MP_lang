@@ -235,6 +235,12 @@ impl MpCompleter {
             "push" => ("array, item", "Array and the item to append"),
             "pop" => ("array", "Array to pop from"),
             "random" => ("min, max", "Optional bounds"),
+            "slice" => ("value, start[, end]", "String or array and slice bounds"),
+            "split" => ("string, separator", "String and non-empty separator"),
+            "join" => ("array, separator", "Array and separator string"),
+            "keys" => ("collection", "Object or struct"),
+            "abs" | "floor" | "ceil" | "sqrt" => ("number", "Numeric input"),
+            "min" | "max" => ("a, b", "Two numbers"),
             _ => return Vec::new(),
         };
         let doc = builtin(func_name).map(|s| s.doc.to_string());

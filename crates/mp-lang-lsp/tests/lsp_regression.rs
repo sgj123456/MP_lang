@@ -586,3 +586,19 @@ fn signature_help_reports_functions_structs_and_builtins() {
         .is_none()
     );
 }
+
+#[test]
+fn completion_offers_argument_hints_for_new_builtins() {
+    let completer = MpCompleter::new();
+    let items = completer.complete(
+        "slice(",
+        Position {
+            line: 0,
+            character: 6,
+        },
+    );
+    assert!(
+        items.iter().any(|item| item.label == "value, start[, end]"),
+        "{items:?}"
+    );
+}
