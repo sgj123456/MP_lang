@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use tower_lsp_server::{Client, ls_types::*};
@@ -151,44 +151,135 @@ impl MpDiagnostics {
 }
 
 fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Vec<Diagnostic>) {
-    fn visit_expr(expr: &Expr, uri: &str, diagnostics: &mut Vec<Diagnostic>) {
+    fn collect_imports(ast: &[Stmt], imports: &mut Vec<(String, String, Span)>) {
+        fn in_expr(expr: &Expr, imports: &mut Vec<(String, String, Span)>) {
+            if let ExprKind::Block(stmts) = &expr.kind {
+                collect_imports(stmts, imports);
+            }
+            for child in expr.children() {
+                in_expr(child, imports);
+            }
+        }
+
+        for stmt in ast {
+            match &stmt.kind {
+                StmtKind::Import {
+                    path,
+                    path_span,
+                    alias,
+                    ..
+                } => imports.push((alias.clone(), path.clone(), *path_span)),
+                StmtKind::Let { value, .. } => in_expr(value, imports),
+                StmtKind::Function { body, .. } => in_expr(body, imports),
+                StmtKind::Struct { fields, .. } => {
+                    for (_, default) in fields {
+                        if let Some(expr) = default {
+                            in_expr(expr, imports);
+                        }
+                    }
+                }
+                StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                    in_expr(expr, imports);
+                }
+                StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+            }
+        }
+    }
+
+    fn module_exports(source: &str) -> Option<HashSet<String>> {
+        let document = parse_document(source);
+        if !document.lexer_errors.is_empty() || !document.parser_errors.is_empty() {
+            return None;
+        }
+        let mut exports = HashSet::new();
+        for stmt in &document.ast {
+            match &stmt.kind {
+                StmtKind::Let { name, .. }
+                | StmtKind::Function { name, .. }
+                | StmtKind::Struct { name, .. } => {
+                    exports.insert(name.clone());
+                }
+                StmtKind::Import { alias, .. } => {
+                    exports.insert(alias.clone());
+                }
+                _ => {}
+            }
+        }
+        Some(exports)
+    }
+
+    let mut imports = Vec::new();
+    collect_imports(ast, &mut imports);
+    let mut module_exports_by_alias: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    for (alias, path, path_span) in &imports {
+        let exports = resolve_import_path(path, uri).map(|resolved| {
+            std::fs::read_to_string(resolved)
+                .ok()
+                .and_then(|source| module_exports(&source))
+        });
+        if exports.is_none() {
+            diagnostics.push(Diagnostic {
+                range: single_char_range(*path_span),
+                severity: Some(DiagnosticSeverity::ERROR),
+                code: Some(NumberOrString::String("MP017".to_string())),
+                source: Some("mp-lang".to_string()),
+                message: format!("Cannot resolve import '{path}'"),
+                ..Default::default()
+            });
+        }
+        module_exports_by_alias.insert(alias.clone(), exports.flatten());
+    }
+
+    fn visit_expr(
+        expr: &Expr,
+        uri: &str,
+        diagnostics: &mut Vec<Diagnostic>,
+        module_exports_by_alias: &HashMap<String, Option<HashSet<String>>>,
+    ) {
         if let ExprKind::Block(stmts) = &expr.kind {
             collect_import_path_diagnostics(stmts, uri, diagnostics);
         }
+        if let ExprKind::GetProperty { object, property } = &expr.kind
+            && let ExprKind::Variable(name) = &object.kind
+            && let Some(Some(exports)) = module_exports_by_alias.get(name)
+            && !exports.contains(property)
+        {
+            diagnostics.push(Diagnostic {
+                range: single_char_range(expr.span),
+                severity: Some(DiagnosticSeverity::ERROR),
+                code: Some(NumberOrString::String("MP018".to_string())),
+                source: Some("mp-lang".to_string()),
+                message: format!("Module alias '{name}' has no exported member '{property}'"),
+                ..Default::default()
+            });
+        }
         for child in expr.children() {
-            visit_expr(child, uri, diagnostics);
+            visit_expr(child, uri, diagnostics, module_exports_by_alias);
         }
     }
 
     for stmt in ast {
         match &stmt.kind {
-            StmtKind::Import {
-                path, path_span, ..
-            } => {
-                if resolve_import_path(path, uri).is_none() {
-                    diagnostics.push(Diagnostic {
-                        range: single_char_range(*path_span),
-                        severity: Some(DiagnosticSeverity::ERROR),
-                        code: Some(NumberOrString::String("MP017".to_string())),
-                        source: Some("mp-lang".to_string()),
-                        message: format!("Cannot resolve import '{path}'"),
-                        ..Default::default()
-                    });
-                }
+            StmtKind::Let { value, .. } => {
+                visit_expr(value, uri, diagnostics, &module_exports_by_alias)
             }
-            StmtKind::Let { value, .. } => visit_expr(value, uri, diagnostics),
-            StmtKind::Function { body, .. } => visit_expr(body, uri, diagnostics),
+            StmtKind::Function { body, .. } => {
+                visit_expr(body, uri, diagnostics, &module_exports_by_alias)
+            }
             StmtKind::Struct { fields, .. } => {
                 for (_, default) in fields {
                     if let Some(expr) = default {
-                        visit_expr(expr, uri, diagnostics);
+                        visit_expr(expr, uri, diagnostics, &module_exports_by_alias);
                     }
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                visit_expr(expr, uri, diagnostics);
+                visit_expr(expr, uri, diagnostics, &module_exports_by_alias);
             }
-            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
         }
     }
 }

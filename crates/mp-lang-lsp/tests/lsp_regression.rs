@@ -1292,3 +1292,38 @@ fn hover_on_module_member_shows_export_origin() {
     assert!(text.contains("Module export from `lib.mp`"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn diagnostics_report_unknown_module_export_members() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_export_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.mp"),
+        "let value = 1\nfn greet(name) { return name }\nstruct Point { x = 0 }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlet ok = lib.value\nlib.greet(\"x\")\nlib.missing";
+    let (items, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&uri));
+    let missing: Vec<_> = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .collect();
+    assert_eq!(missing.len(), 1, "{items:?}");
+    assert_eq!(
+        (
+            missing[0].range.start.line,
+            missing[0].range.start.character
+        ),
+        (3, 4)
+    );
+    assert!(
+        missing[0]
+            .message
+            .contains("has no exported member 'missing'"),
+        "{}",
+        missing[0].message
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
