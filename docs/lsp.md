@@ -57,6 +57,8 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 | `MP012` | ERROR | 循环外 `continue` |
 | `MP013` | ERROR | 函数外 `return` |
 | `MP014` | ERROR | 结构体缺少必填字段 |
+| `MP015` | WARNING | 控制流语句之后的不可达代码（每段只报告一次） |
+| `MP016` | WARNING | 声明后从未使用的 `let` 变量（参数不报告） |
 
 （`MP010` 当前未使用。）
 

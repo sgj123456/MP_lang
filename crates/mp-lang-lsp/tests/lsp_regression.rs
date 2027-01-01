@@ -238,3 +238,75 @@ fn duplicate_top_level_functions_and_structs_are_warned() {
         "{struct_codes:?}"
     );
 }
+
+fn codes(items: &[tower_lsp_server::ls_types::Diagnostic]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|d| match &d.code {
+            Some(NumberOrString::String(code)) => Some(code.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn diagnostics_report_unreachable_code() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("fn f() { return 1; let y = 2; y }");
+    assert!(
+        codes(&items).iter().any(|code| code == "MP015"),
+        "{items:?}"
+    );
+    let warnings = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP015".to_string())))
+        .count();
+    assert_eq!(warnings, 1, "warn once per unreachable region: {items:?}");
+
+    let (items, _) = diagnostics.analyze("fn f() { let y = 2; y }");
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP015"),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn diagnostics_report_unused_variables() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("let x = 1;");
+    assert!(
+        codes(&items).iter().any(|code| code == "MP016"),
+        "{items:?}"
+    );
+
+    let (items, _) = diagnostics.analyze("let x = 1; print(x);");
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP016"),
+        "{items:?}"
+    );
+
+    let (items, _) = diagnostics.analyze("let x = 1; fn f() { print(x) }");
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP016"),
+        "{items:?}"
+    );
+
+    let (items, _) = diagnostics.analyze("fn f(a) { 1 }");
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP016"),
+        "{items:?}"
+    );
+
+    let (items, _) = diagnostics.analyze("let x = 1; { let x = 2; print(x); }");
+    let unused = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP016".to_string())))
+        .count();
+    assert_eq!(unused, 1, "outer shadowed binding is unused: {items:?}");
+
+    let (items, _) = diagnostics.analyze("let x = 1; x = 2;");
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP016"),
+        "{items:?}"
+    );
+}

@@ -103,10 +103,14 @@ mod tests {
         let content = "let x = \"hello\\nworld\"";
         let result = diagnostics.analyze(content);
 
-        assert_eq!(
-            result.0.len(),
-            0,
-            "Valid escape sequences should not produce errors"
+        let errors: Vec<_> = result
+            .0
+            .iter()
+            .filter(|d| d.severity == Some(tower_lsp_server::ls_types::DiagnosticSeverity::ERROR))
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "Valid escape sequences should not produce errors: {errors:?}"
         );
     }
 

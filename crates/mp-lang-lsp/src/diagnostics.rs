@@ -117,6 +117,10 @@ struct StaticAnalyzer {
     /// Callable bindings per declaration-pass scope, used for duplicate checks.
     decl_callables: Vec<HashMap<String, CallableInfo>>,
     variable_types: Vec<VariableType>,
+    /// Tracks `let` declarations that have not been referenced yet. `None`
+    /// means the binding is used (or is a parameter, which is not warned).
+    usage_candidates: Vec<HashMap<String, Option<Span>>>,
+    unused_diagnostics: Vec<Diagnostic>,
     loop_depth: usize,
     function_depth: usize,
 }
@@ -129,6 +133,8 @@ impl StaticAnalyzer {
             callables: vec![HashMap::new()],
             decl_callables: vec![HashMap::new()],
             variable_types: Vec::new(),
+            usage_candidates: vec![HashMap::new()],
+            unused_diagnostics: Vec::new(),
             loop_depth: 0,
             function_depth: 0,
         }
@@ -143,7 +149,12 @@ impl StaticAnalyzer {
         // callable scope already knows all hoisted top-level declarations.
         self.scopes = vec![HashMap::new()];
         self.callables = vec![self.decl_callables[0].clone()];
+        self.usage_candidates = vec![HashMap::new()];
+        self.unused_diagnostics.clear();
         self.check_usages(ast, &mut diagnostics);
+        self.finalize_root_unused();
+        diagnostics.extend(self.unused_diagnostics.clone());
+        diagnostics.sort_by_key(|d| (d.range.start.line, d.range.start.character));
         (diagnostics, self.variable_types.clone())
     }
 
@@ -496,7 +507,7 @@ impl StaticAnalyzer {
         None
     }
 
-    fn add_usage_variable(&mut self, name: &str, span: Span, var_type: String) {
+    fn add_usage_variable(&mut self, name: &str, span: Span, var_type: String, track_unused: bool) {
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(
                 name.to_string(),
@@ -507,17 +518,68 @@ impl StaticAnalyzer {
                 },
             );
         }
+        if let Some(candidates) = self.usage_candidates.last_mut() {
+            candidates.insert(
+                name.to_string(),
+                if track_unused { Some(span) } else { None },
+            );
+        }
     }
 
     fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
         self.callables.push(HashMap::new());
+        self.usage_candidates.push(HashMap::new());
     }
 
     fn pop_scope(&mut self) {
         if self.scopes.len() > 1 {
             self.scopes.pop();
             self.callables.pop();
+            if let Some(candidates) = self.usage_candidates.pop() {
+                self.report_unused(candidates);
+            }
+        }
+    }
+
+    fn report_unused(&mut self, candidates: HashMap<String, Option<Span>>) {
+        for (name, span) in candidates {
+            if let Some(span) = span {
+                self.unused_diagnostics.push(self.diagnostic(
+                    span,
+                    DiagnosticSeverity::WARNING,
+                    "MP016",
+                    format!("Variable '{name}' is never used"),
+                ));
+            }
+        }
+    }
+
+    fn finalize_root_unused(&mut self) {
+        if let Some(candidates) = self.usage_candidates.first().cloned() {
+            self.report_unused(candidates);
+        }
+    }
+
+    fn mark_variable_used(&mut self, name: &str) {
+        for index in (0..self.scopes.len()).rev() {
+            if self.scopes[index].contains_key(name) {
+                if let Some(slot) = self
+                    .usage_candidates
+                    .get_mut(index)
+                    .and_then(|candidates| candidates.get_mut(name))
+                {
+                    *slot = None;
+                }
+                break;
+            }
+            if self
+                .callables
+                .get(index)
+                .is_some_and(|scope| scope.contains_key(name))
+            {
+                break;
+            }
         }
     }
 
@@ -528,8 +590,29 @@ impl StaticAnalyzer {
     }
 
     fn check_usages(&mut self, ast: &[Stmt], diagnostics: &mut Vec<Diagnostic>) {
-        for stmt in ast {
+        self.check_stmt_list(ast, diagnostics);
+    }
+
+    fn check_stmt_list(&mut self, stmts: &[Stmt], diagnostics: &mut Vec<Diagnostic>) {
+        let mut terminated = false;
+        let mut reported = false;
+        for stmt in stmts {
+            if terminated && !reported {
+                diagnostics.push(self.diagnostic(
+                    stmt.span,
+                    DiagnosticSeverity::WARNING,
+                    "MP015",
+                    "Unreachable code after control-flow statement",
+                ));
+                reported = true;
+            }
             self.check_stmt(stmt, diagnostics);
+            if matches!(
+                stmt.kind,
+                StmtKind::Return(_) | StmtKind::Break | StmtKind::Continue
+            ) {
+                terminated = true;
+            }
         }
     }
 
@@ -542,7 +625,7 @@ impl StaticAnalyzer {
             } => {
                 self.check_expr(value, diagnostics);
                 let var_type = infer_type_with_vars(value, &|n| self.current_type(n));
-                self.add_usage_variable(name, *name_span, var_type);
+                self.add_usage_variable(name, *name_span, var_type, true);
             }
             StmtKind::Function {
                 name,
@@ -564,7 +647,7 @@ impl StaticAnalyzer {
                 }
                 self.push_scope();
                 for param in params {
-                    self.add_usage_variable(param, stmt.span, "unknown".to_string());
+                    self.add_usage_variable(param, stmt.span, "unknown".to_string(), false);
                 }
                 self.function_depth += 1;
                 let saved_loop_depth = self.loop_depth;
@@ -639,12 +722,18 @@ impl StaticAnalyzer {
     }
 
     fn check_call_arity(
-        &self,
+        &mut self,
         expr: &Expr,
         name: &str,
         args: &[Expr],
         diagnostics: &mut Vec<Diagnostic>,
     ) {
+        if matches!(
+            self.resolve_binding(name),
+            Some(ResolvedBinding::Variable(_))
+        ) {
+            self.mark_variable_used(name);
+        }
         match self.resolve_binding(name) {
             Some(ResolvedBinding::Variable(info)) => {
                 let var_type = &info.var_type;
@@ -748,7 +837,10 @@ impl StaticAnalyzer {
         match &expr.kind {
             ExprKind::Variable(name) => {
                 let defined = match self.resolve_binding(name) {
-                    Some(ResolvedBinding::Variable(_)) => true,
+                    Some(ResolvedBinding::Variable(_)) => {
+                        self.mark_variable_used(name);
+                        true
+                    }
                     Some(ResolvedBinding::Callable(CallableInfo::Function(_))) => true,
                     // Struct names are constructors, not first-class values yet;
                     // referencing one without a call is undefined at runtime.
@@ -795,15 +887,13 @@ impl StaticAnalyzer {
             }
             ExprKind::Block(stmts) => {
                 self.push_scope();
-                for stmt in stmts {
-                    self.check_stmt(stmt, diagnostics);
-                }
+                self.check_stmt_list(stmts, diagnostics);
                 self.pop_scope();
             }
             ExprKind::Lambda { params, body } => {
                 self.push_scope();
                 for param in params {
-                    self.add_usage_variable(param, expr.span, "unknown".to_string());
+                    self.add_usage_variable(param, expr.span, "unknown".to_string(), false);
                 }
                 self.function_depth += 1;
                 let saved_loop_depth = self.loop_depth;
