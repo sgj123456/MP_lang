@@ -158,6 +158,15 @@ impl LanguageServer for MpLanguageServer {
         )))
     }
 
+    async fn symbol(
+        &self,
+        params: WorkspaceSymbolParams,
+    ) -> Result<Option<WorkspaceSymbolResponse>> {
+        let docs = self.documents.read().await;
+        let items = self.symbols.workspace_symbols(&docs, &params.query);
+        Ok(Some(WorkspaceSymbolResponse::Flat(items)))
+    }
+
     async fn goto_definition(
         &self,
         params: GotoDefinitionParams,

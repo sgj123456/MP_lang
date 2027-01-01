@@ -87,10 +87,12 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### symbols
 
 - 提取顶层函数、变量、结构体 `DocumentSymbol`，范围基于 `name_range`；变量根据表达式推断 FUNCTION/ARRAY/OBJECT 等类型；Lambda/Call 识别为函数类型。
+- `workspace_symbols` 汇总所有打开文档的符号为 `SymbolInformation`，支持大小写不敏感的子串查询，按名称与 URI 排序。
 
 ### server
 
 - `did_change` 取最后一份内容变更，`did_close` 清理诊断并解析 URI；格式化请求调用独立的 `mp_lang_formatter::format_code`。
+- 实现 `workspace/symbol`（trait 方法名 `symbol`）跨所有打开的文档搜索符号。
 
 ## 5. 与核心库的一致性清单
 

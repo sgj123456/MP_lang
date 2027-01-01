@@ -1,4 +1,7 @@
-use mp_lang_lsp::{completion::MpCompleter, diagnostics::MpDiagnostics, inlay_hint::MpInlayHints};
+use mp_lang_lsp::{
+    completion::MpCompleter, diagnostics::MpDiagnostics, inlay_hint::MpInlayHints,
+    symbols::MpSymbols,
+};
 use tower_lsp_server::ls_types::{NumberOrString, Position};
 
 #[test]
@@ -323,4 +326,26 @@ fn diagnostics_allow_struct_constructors_as_values() {
         !codes(&items).iter().any(|code| code == "MP007"),
         "{items:?}"
     );
+}
+
+#[test]
+fn workspace_symbols_search_across_open_documents() {
+    let symbols = MpSymbols::new();
+    let mut documents = std::collections::HashMap::new();
+    documents.insert(
+        "file:///a.mp".to_string(),
+        "fn helper() { 1 } struct Point { x }".to_string(),
+    );
+    documents.insert(
+        "file:///b.mp".to_string(),
+        "fn help_more() { 2 } let p = Point(1)".to_string(),
+    );
+
+    let all = symbols.workspace_symbols(&documents, "");
+    assert_eq!(all.len(), 4, "{all:?}");
+
+    let filtered = symbols.workspace_symbols(&documents, "HELP");
+    let names: Vec<&str> = filtered.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, vec!["help_more", "helper"]);
+    assert_eq!(filtered[0].location.uri.as_str(), "file:///b.mp");
 }

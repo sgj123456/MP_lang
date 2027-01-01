@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::str::FromStr;
+
 use crate::shared::{name_range, parse_document};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 use tower_lsp_server::ls_types::*;
@@ -102,6 +105,46 @@ impl MpSymbols {
             }
             _ => {}
         }
+    }
+
+    /// Collect symbols from all open documents for `workspace/symbol`.
+    /// An empty query matches every symbol; otherwise matching is a
+    /// case-insensitive substring match on the symbol name.
+    pub fn workspace_symbols(
+        &self,
+        documents: &HashMap<String, String>,
+        query: &str,
+    ) -> Vec<SymbolInformation> {
+        let query = query.to_lowercase();
+        let mut result = Vec::new();
+        for (uri_text, content) in documents {
+            let Ok(uri) = Uri::from_str(uri_text) else {
+                continue;
+            };
+            for symbol in self.symbols(content) {
+                if !query.is_empty() && !symbol.name.to_lowercase().contains(&query) {
+                    continue;
+                }
+                #[allow(deprecated)]
+                result.push(SymbolInformation {
+                    name: symbol.name,
+                    kind: symbol.kind,
+                    tags: symbol.tags,
+                    deprecated: symbol.deprecated,
+                    location: Location {
+                        uri: uri.clone(),
+                        range: symbol.range,
+                    },
+                    container_name: symbol.detail,
+                });
+            }
+        }
+        result.sort_by(|a, b| {
+            a.name
+                .cmp(&b.name)
+                .then_with(|| a.location.uri.as_str().cmp(b.location.uri.as_str()))
+        });
+        result
     }
 
     fn infer_variable_kind(&self, expr: &Expr) -> SymbolKind {
