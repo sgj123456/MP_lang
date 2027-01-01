@@ -121,8 +121,13 @@ struct StaticAnalyzer {
     /// means the binding is used (or is a parameter, which is not warned).
     usage_candidates: Vec<HashMap<String, Option<Span>>>,
     unused_diagnostics: Vec<Diagnostic>,
+    /// Top-level `let` bindings that deferred closures (functions, lambdas,
+    /// struct defaults) may capture even before the declaration statement is
+    /// reached in textual order.
+    forward_globals: HashMap<String, VariableType>,
     loop_depth: usize,
     function_depth: usize,
+    deferred_depth: usize,
 }
 
 impl StaticAnalyzer {
@@ -135,8 +140,10 @@ impl StaticAnalyzer {
             variable_types: Vec::new(),
             usage_candidates: vec![HashMap::new()],
             unused_diagnostics: Vec::new(),
+            forward_globals: HashMap::new(),
             loop_depth: 0,
             function_depth: 0,
+            deferred_depth: 0,
         }
     }
 
@@ -145,11 +152,19 @@ impl StaticAnalyzer {
         // Top-level functions and structs are hoisted by the evaluator.
         self.collect_hoisted_top_level(ast, &mut diagnostics);
         self.collect_declarations(ast, &mut diagnostics);
+        self.forward_globals = self.decl_scopes.first().cloned().unwrap_or_default();
+        self.deferred_depth = 0;
         // Usage checking starts with an empty variable scope, but the root
-        // callable scope already knows all hoisted top-level declarations.
+        // callable scope already knows all hoisted top-level declarations and
+        // top-level lets are tracked for deferred closure references.
         self.scopes = vec![HashMap::new()];
         self.callables = vec![self.decl_callables[0].clone()];
         self.usage_candidates = vec![HashMap::new()];
+        if let Some(candidates) = self.usage_candidates.first_mut() {
+            for (name, info) in &self.forward_globals {
+                candidates.insert(name.clone(), Some(info.span));
+            }
+        }
         self.unused_diagnostics.clear();
         self.check_usages(ast, &mut diagnostics);
         self.finalize_root_unused();
@@ -504,6 +519,11 @@ impl StaticAnalyzer {
                 return Some(ResolvedBinding::Callable(callable));
             }
         }
+        if self.deferred_depth > 0
+            && let Some(info) = self.forward_globals.get(name)
+        {
+            return Some(ResolvedBinding::Variable(info));
+        }
         None
     }
 
@@ -519,10 +539,19 @@ impl StaticAnalyzer {
             );
         }
         if let Some(candidates) = self.usage_candidates.last_mut() {
-            candidates.insert(
-                name.to_string(),
-                if track_unused { Some(span) } else { None },
-            );
+            let candidate = if track_unused { Some(span) } else { None };
+            match candidates.get_mut(name) {
+                Some(existing) => {
+                    // Preserve "used" state recorded by deferred closures before
+                    // the top-level `let` statement was checked.
+                    if !(existing.is_none() && candidate.is_some()) {
+                        *existing = candidate;
+                    }
+                }
+                None => {
+                    candidates.insert(name.to_string(), candidate);
+                }
+            }
         }
     }
 
@@ -574,15 +603,24 @@ impl StaticAnalyzer {
                 {
                     *slot = None;
                 }
-                break;
+                return;
             }
             if self
                 .callables
                 .get(index)
                 .is_some_and(|scope| scope.contains_key(name))
             {
-                break;
+                return;
             }
+        }
+        if self.deferred_depth > 0
+            && self.forward_globals.contains_key(name)
+            && let Some(slot) = self
+                .usage_candidates
+                .first_mut()
+                .and_then(|candidates| candidates.get_mut(name))
+        {
+            *slot = None;
         }
     }
 
@@ -653,10 +691,12 @@ impl StaticAnalyzer {
                     self.add_usage_variable(param, stmt.span, "unknown".to_string(), false);
                 }
                 self.function_depth += 1;
+                self.deferred_depth += 1;
                 let saved_loop_depth = self.loop_depth;
                 self.loop_depth = 0;
                 self.check_expr(body, diagnostics);
                 self.loop_depth = saved_loop_depth;
+                self.deferred_depth -= 1;
                 self.function_depth -= 1;
                 self.pop_scope();
             }
@@ -679,11 +719,13 @@ impl StaticAnalyzer {
                         }),
                     );
                 }
+                self.deferred_depth += 1;
                 for (_, default) in fields {
                     if let Some(expr) = default {
                         self.check_expr(expr, diagnostics);
                     }
                 }
+                self.deferred_depth -= 1;
             }
             StmtKind::Break => {
                 if self.loop_depth == 0 {
@@ -898,10 +940,12 @@ impl StaticAnalyzer {
                     self.add_usage_variable(param, expr.span, "unknown".to_string(), false);
                 }
                 self.function_depth += 1;
+                self.deferred_depth += 1;
                 let saved_loop_depth = self.loop_depth;
                 self.loop_depth = 0;
                 self.check_expr(body, diagnostics);
                 self.loop_depth = saved_loop_depth;
+                self.deferred_depth -= 1;
                 self.function_depth -= 1;
                 self.pop_scope();
             }

@@ -735,3 +735,28 @@ fn code_action_prefixes_unused_variable_with_underscore() {
             .is_empty()
     );
 }
+
+#[test]
+fn diagnostics_allow_deferred_closure_references_to_later_top_level_lets() {
+    for source in [
+        "fn f() { return x }; let x = 1; f()",
+        "struct S { x = default_value }; let default_value = 3; S()",
+        "let f = fn() { y }; let y = 2; f()",
+    ] {
+        let codes = diagnostic_codes(source);
+        assert!(
+            !codes
+                .iter()
+                .any(|(code, _)| matches!(code.as_str(), "MP005" | "MP007" | "MP016")),
+            "{source}: {codes:?}"
+        );
+    }
+
+    let codes = diagnostic_codes("print(x); let x = 1;");
+    assert!(codes.iter().any(|(code, _)| code == "MP005"), "{codes:?}");
+
+    let codes = diagnostic_codes("let x = 1; fn f() { return x };");
+    assert!(!codes.iter().any(|(code, _)| code == "MP016"), "{codes:?}");
+    let codes = diagnostic_codes("let unused = 1; fn f() { return 2 };");
+    assert!(codes.iter().any(|(code, _)| code == "MP016"), "{codes:?}");
+}
