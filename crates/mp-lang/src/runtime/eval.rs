@@ -533,7 +533,7 @@ fn type_name(value: &Value) -> &'static str {
     }
 }
 
-fn construct_struct(
+pub(crate) fn construct_struct(
     struct_def: &StructDef,
     args: Vec<Value>,
     ctx: &mut EvalContext,

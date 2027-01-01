@@ -8,7 +8,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::runtime::{
-    environment::{Environment, value::Value},
+    environment::{
+        Environment,
+        value::{StructDef, Value},
+    },
     error::InterpreterError,
     eval::EvalContext,
 };
@@ -27,6 +30,8 @@ pub trait Fun {
 pub enum Function {
     Builtin(BuiltinFunction),
     User(UserFunction),
+    /// Struct constructor exposed as a first-class callable value.
+    Struct(StructDef),
 }
 
 impl PartialEq for Function {
@@ -35,6 +40,9 @@ impl PartialEq for Function {
             (Function::Builtin(a), Function::Builtin(b)) => a == b,
             (Function::User(a), Function::User(b)) => {
                 a.params == b.params && a.body == b.body && Rc::ptr_eq(&a.closure, &b.closure)
+            }
+            (Function::Struct(a), Function::Struct(b)) => {
+                a.name == b.name && a.fields == b.fields && Rc::ptr_eq(&a.closure, &b.closure)
             }
             _ => false,
         }
@@ -51,6 +59,7 @@ impl Fun for Function {
         match self {
             Function::Builtin(f) => f.call(args, env, ctx),
             Function::User(f) => f.call(args, env, ctx),
+            Function::Struct(def) => crate::runtime::eval::construct_struct(def, args, ctx),
         }
     }
 }

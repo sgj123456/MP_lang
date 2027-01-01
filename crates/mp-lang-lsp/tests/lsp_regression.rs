@@ -310,3 +310,17 @@ fn diagnostics_report_unused_variables() {
         "{items:?}"
     );
 }
+
+#[test]
+fn diagnostics_allow_struct_constructors_as_values() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("struct Point { x }; let mk = Point; let p = mk(1); p.x");
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP005"),
+        "{items:?}"
+    );
+    assert!(
+        !codes(&items).iter().any(|code| code == "MP007"),
+        "{items:?}"
+    );
+}

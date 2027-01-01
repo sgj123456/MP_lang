@@ -842,9 +842,8 @@ impl StaticAnalyzer {
                         true
                     }
                     Some(ResolvedBinding::Callable(CallableInfo::Function(_))) => true,
-                    // Struct names are constructors, not first-class values yet;
-                    // referencing one without a call is undefined at runtime.
-                    Some(ResolvedBinding::Callable(CallableInfo::Struct(_))) => false,
+                    // Struct constructors are first-class callable values.
+                    Some(ResolvedBinding::Callable(CallableInfo::Struct(_))) => true,
                     None => is_builtin_function(name),
                 };
                 if !defined {

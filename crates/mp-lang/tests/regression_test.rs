@@ -249,3 +249,28 @@ fn cyclic_values_print_and_compare_safely() {
         Value::Boolean(true)
     );
 }
+
+#[test]
+fn struct_constructors_are_first_class_values() {
+    assert_eq!(
+        eval_source("struct Point { x, y }; let mk = Point; let p = mk(3, 4); p.x").unwrap(),
+        int(3)
+    );
+    assert_eq!(
+        eval_source(
+            "struct Point { x, y }; fn build(f) { let p = f(2, 5); return p.y }; build(Point)"
+        )
+        .unwrap(),
+        int(5)
+    );
+    assert_eq!(
+        eval_source("struct S { x = 7 }; let ctor = S; let a = ctor(); let b = ctor(9); a.x + b.x")
+            .unwrap(),
+        int(16)
+    );
+    assert_eq!(
+        eval_source("struct S { x }; let c = S; type(c)").unwrap(),
+        Value::String("function".to_string())
+    );
+    assert!(eval_source("struct S { x }; let c = S; c()").is_err());
+}

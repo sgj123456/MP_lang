@@ -140,7 +140,8 @@ impl Environment {
         match self.get(name) {
             Some(EnvironmentValue::Variable(value)) => Some(value),
             Some(EnvironmentValue::Function(function)) => Some(Value::Function(function)),
-            _ => None,
+            Some(EnvironmentValue::Struct(def)) => Some(Value::Function(Function::Struct(def))),
+            None => None,
         }
     }
 
