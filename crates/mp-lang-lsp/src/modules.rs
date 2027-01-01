@@ -5,7 +5,8 @@ use tower_lsp_server::ls_types::*;
 
 use crate::rename::WorkspaceOccurrence;
 use crate::shared::{
-    find_import_path_for_alias_at, parse_document, resolve_import_path, visible_local_bindings,
+    find_import_path_for_alias_at, parse_document, resolve_import_path,
+    visible_local_bindings_tolerant,
 };
 use mp_lang::lexer::{Span, Token, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -164,7 +165,9 @@ pub fn module_member_occurrences(
     let line = position.line as usize + 1;
     let col = position.character as usize + 1;
     let (alias, member) = module_member_at(&document.tokens, line, col)?;
-    if visible_local_bindings(&document.ast, position).contains(&alias) {
+    if visible_local_bindings_tolerant(&document.ast, position, !document.parser_errors.is_empty())
+        .contains(&alias)
+    {
         return None;
     }
     let import_path = find_import_path_for_alias_at(&document.ast, &alias, position)?;

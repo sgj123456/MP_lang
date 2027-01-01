@@ -7,7 +7,7 @@ use crate::modules::module_member_at;
 use crate::rename::MpRename;
 use crate::shared::{
     find_import_path_for_alias_at, is_builtin_function, name_range, parse_document,
-    resolve_import_path, visible_local_bindings,
+    resolve_import_path, visible_local_bindings_tolerant,
 };
 use crate::symbols::MpSymbols;
 use mp_lang::lexer::{Span, TokenKind};
@@ -49,6 +49,7 @@ impl MpDefinition {
         if !document.lexer_errors.is_empty() {
             return None;
         }
+        let tolerant = !document.parser_errors.is_empty();
         let tokens = &document.tokens;
 
         let line = position.line as usize + 1;
@@ -57,7 +58,8 @@ impl MpDefinition {
             return import_definition(&path, uri);
         }
         if let Some((receiver, member)) = module_member_at(tokens, line, col)
-            && !visible_local_bindings(&document.ast, position).contains(&receiver)
+            && !visible_local_bindings_tolerant(&document.ast, position, tolerant)
+                .contains(&receiver)
             && let Some(import_path) =
                 find_import_path_for_alias_at(&document.ast, &receiver, position)
             && let Some(definition) =
@@ -71,7 +73,8 @@ impl MpDefinition {
             return Some(GotoDefinitionResponse::Scalar(location));
         }
         if is_builtin_function(&target_name)
-            && !visible_local_bindings(&document.ast, position).contains(&target_name)
+            && !visible_local_bindings_tolerant(&document.ast, position, tolerant)
+                .contains(&target_name)
         {
             return None;
         }

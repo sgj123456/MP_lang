@@ -2143,6 +2143,42 @@ fn hover_ignores_module_origin_for_expression_body_param_shadowing() {
 }
 
 #[test]
+fn binding_visibility_ends_after_function_and_lambda_bodies() {
+    let hover = MpHover::new();
+    for content in [
+        "fn f(len) {\n    1\n}\n\nlen",
+        "let g = fn(len) {\n    1\n}\n\nlen",
+    ] {
+        let Some(tower_lsp_server::ls_types::Hover {
+            contents:
+                tower_lsp_server::ls_types::HoverContents::Scalar(
+                    tower_lsp_server::ls_types::MarkedString::String(text),
+                ),
+            ..
+        }) = hover.hover(content, Position::new(4, 1))
+        else {
+            panic!("expected builtin hover");
+        };
+        assert!(text.contains("Length of a string"), "{text}");
+    }
+
+    let signature = MpSignatureHelp::new();
+    for content in [
+        "fn f(len) {\n    1\n}\nlen(",
+        "let g = fn(len) {\n    1\n}\nlen(",
+    ] {
+        let help = signature
+            .signature_help(content, Position::new(3, 4))
+            .expect("builtin signature");
+        assert!(
+            help.signatures[0].label.starts_with("len("),
+            "{:?}",
+            help.signatures[0].label
+        );
+    }
+}
+
+#[test]
 fn hover_does_not_resolve_properties_as_builtins_or_aliases() {
     let hover = MpHover::new();
     let property = "let obj = { \"len\": 1 }\nobj.len\n";

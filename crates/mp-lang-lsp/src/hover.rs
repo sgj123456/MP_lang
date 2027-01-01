@@ -1,7 +1,7 @@
 use crate::modules::module_member_at;
 use crate::shared::{
     builtin, find_import_path_for_alias_at, parse_document, resolve_import_path,
-    visible_local_bindings,
+    visible_local_bindings_tolerant,
 };
 use mp_lang::{lexer::TokenKind, parser::Stmt};
 use tower_lsp_server::ls_types::*;
@@ -46,7 +46,13 @@ impl MpHover {
             let start = token.span.column;
             let end = start.saturating_add(width);
             if start <= col && col < end {
-                return self.get_hover_for_token(&document.ast, tokens, index, uri);
+                return self.get_hover_for_token(
+                    &document.ast,
+                    tokens,
+                    index,
+                    uri,
+                    !document.parser_errors.is_empty(),
+                );
             }
         }
 
@@ -59,6 +65,7 @@ impl MpHover {
         tokens: &[mp_lang::lexer::Token],
         index: usize,
         uri: Option<&str>,
+        tolerant: bool,
     ) -> Option<Hover> {
         let token = &tokens[index];
         let token_position = Position::new(
@@ -68,7 +75,8 @@ impl MpHover {
         let text = match &token.kind {
             TokenKind::Identifier(name) => {
                 let is_property = is_property_or_struct_field(tokens, index);
-                let shadowed = visible_local_bindings(ast, token_position).contains(name);
+                let shadowed =
+                    visible_local_bindings_tolerant(ast, token_position, tolerant).contains(name);
                 if !is_property
                     && !shadowed
                     && let Some(spec) = builtin(name)
@@ -83,7 +91,8 @@ impl MpHover {
                     module_member_at(tokens, token.span.line, token.span.column)
                         .filter(|(_, member)| member == name)
                         .map(|(receiver, _)| receiver)
-                    && !visible_local_bindings(ast, token_position).contains(&receiver)
+                    && !visible_local_bindings_tolerant(ast, token_position, tolerant)
+                        .contains(&receiver)
                     && let Some(import_path) =
                         find_import_path_for_alias_at(ast, &receiver, token_position)
                     && let Some(uri) = uri
@@ -111,7 +120,8 @@ impl MpHover {
                     module_member_at(tokens, token.span.line, token.span.column)
                         .filter(|(_, member)| member == s)
                         .map(|(receiver, _)| receiver)
-                    && !visible_local_bindings(ast, token_position).contains(&receiver)
+                    && !visible_local_bindings_tolerant(ast, token_position, tolerant)
+                        .contains(&receiver)
                     && let Some(import_path) =
                         find_import_path_for_alias_at(ast, &receiver, token_position)
                     && let Some(uri) = uri

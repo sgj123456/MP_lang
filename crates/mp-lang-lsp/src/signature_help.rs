@@ -4,7 +4,7 @@ use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
     builtin, find_import_path_for_alias_at, parse_document, resolve_import_path,
-    visible_local_bindings,
+    visible_local_bindings_tolerant,
 };
 use mp_lang::lexer::{Token, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -42,6 +42,7 @@ impl MpSignatureHelp {
         documents: &HashMap<String, String>,
     ) -> Option<SignatureHelp> {
         let document = parse_document(content);
+        let tolerant = !document.parser_errors.is_empty();
         let tokens: Vec<Token> = document
             .tokens
             .iter()
@@ -74,7 +75,8 @@ impl MpSignatureHelp {
                         TokenKind::Dot | TokenKind::Colon
                     );
                 if !is_member
-                    && !visible_local_bindings(&document.ast, position).contains(name)
+                    && !visible_local_bindings_tolerant(&document.ast, position, tolerant)
+                        .contains(name)
                     && let Some(spec) = builtin(name)
                 {
                     let label = spec
@@ -105,8 +107,12 @@ impl MpSignatureHelp {
                     }
                     match &before_cursor[open_index - 3].kind {
                         TokenKind::Identifier(receiver)
-                            if !visible_local_bindings(&document.ast, position)
-                                .contains(receiver) =>
+                            if !visible_local_bindings_tolerant(
+                                &document.ast,
+                                position,
+                                tolerant,
+                            )
+                            .contains(receiver) =>
                         {
                             Some(receiver.to_string())
                         }
@@ -142,7 +148,9 @@ impl MpSignatureHelp {
                 {
                     return None;
                 }
-                if visible_local_bindings(&document.ast, position).contains(receiver) {
+                if visible_local_bindings_tolerant(&document.ast, position, tolerant)
+                    .contains(receiver)
+                {
                     return None;
                 }
                 (member.clone(), Some(receiver.clone()), true)

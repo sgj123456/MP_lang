@@ -5,7 +5,7 @@ use tower_lsp_server::ls_types::*;
 use crate::shared::{
     BUILTINS, builtin, defined_before, document_directory, find_import_path_for_alias_at,
     infer_type_with_vars, parse_document, resolve_import_path, utf16_column_to_char_index,
-    visible_local_bindings,
+    visible_local_bindings_tolerant,
 };
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -135,7 +135,12 @@ impl MpCompleter {
 
         let document = parse_document(content);
         if let Some(func_name) = self.find_enclosing_call(&document.tokens, position)
-            && !visible_local_bindings(&document.ast, position).contains(&func_name)
+            && !visible_local_bindings_tolerant(
+                &document.ast,
+                position,
+                !document.parser_errors.is_empty(),
+            )
+            .contains(&func_name)
         {
             items.extend(self.get_function_argument_completions(&func_name));
         }
@@ -286,7 +291,12 @@ impl MpCompleter {
             return Vec::new();
         }
         let mut variables: HashMap<String, String> = HashMap::new();
-        collect_variables(&document.ast, position, &mut variables);
+        collect_variables(
+            &document.ast,
+            position,
+            &mut variables,
+            !document.parser_errors.is_empty(),
+        );
 
         let mut names: Vec<String> = variables.keys().cloned().collect();
         names.sort();
@@ -323,11 +333,19 @@ impl MpCompleter {
         if !document.lexer_errors.is_empty() {
             return Vec::new();
         }
+        let tolerant = !document.parser_errors.is_empty();
         let mut structs: HashMap<String, Vec<String>> = HashMap::new();
         collect_struct_fields(&document.ast, &mut structs);
         let mut bindings: HashMap<String, Vec<String>> = HashMap::new();
-        collect_binding_fields(&document.ast, position, &structs, &mut bindings, None);
-        let visible_locals = visible_local_bindings(&document.ast, position);
+        collect_binding_fields(
+            &document.ast,
+            position,
+            &structs,
+            &mut bindings,
+            None,
+            tolerant,
+        );
+        let visible_locals = visible_local_bindings_tolerant(&document.ast, position, tolerant);
         if visible_locals.contains(receiver) && !bindings.contains_key(receiver) {
             return Vec::new();
         }
@@ -464,7 +482,13 @@ impl MpCompleter {
         if !document.lexer_errors.is_empty() {
             return None;
         }
-        if visible_local_bindings(&document.ast, position).contains(receiver) {
+        if visible_local_bindings_tolerant(
+            &document.ast,
+            position,
+            !document.parser_errors.is_empty(),
+        )
+        .contains(receiver)
+        {
             return None;
         }
         let import_path = find_import_path_for_alias_at(&document.ast, receiver, position)?;
@@ -542,8 +566,13 @@ fn cursor_before_span(position: Position, span: Span) -> bool {
     cursor < (span.line, span.column)
 }
 
-fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<String, String>) {
-    collect_variables_in_stmts(ast, position, variables, None);
+fn collect_variables(
+    ast: &[Stmt],
+    position: Position,
+    variables: &mut HashMap<String, String>,
+    tolerant: bool,
+) {
+    collect_variables_in_stmts(ast, position, variables, None, tolerant);
 }
 
 fn collect_variables_in_stmts(
@@ -551,6 +580,7 @@ fn collect_variables_in_stmts(
     position: Position,
     variables: &mut HashMap<String, String>,
     scope_end: Option<Span>,
+    tolerant: bool,
 ) {
     for (index, stmt) in stmts.iter().enumerate() {
         let stmt_end = stmts.get(index + 1).map(|next| next.span).or(scope_end);
@@ -567,7 +597,7 @@ fn collect_variables_in_stmts(
                 let var_type = infer_type_with_vars(value, &|n| variables.get(n).cloned());
                 variables.insert(name.clone(), var_type);
                 if within_stmt {
-                    collect_expr_variables(value, position, variables, stmt_end);
+                    collect_expr_variables(value, position, variables, stmt_end, tolerant);
                 }
             }
             StmtKind::Function {
@@ -579,14 +609,16 @@ fn collect_variables_in_stmts(
                 if defined_before(*name_span, position) {
                     variables.insert(name.clone(), format!("fn({})", params.join(", ")));
                     let in_body = match &body.kind {
-                        ExprKind::Block(_) => !defined_before(body.span, position),
+                        ExprKind::Block(_) => {
+                            !defined_before(body.span, position) || (tolerant && within_stmt)
+                        }
                         _ => within_stmt,
                     };
                     if in_body {
                         for param in params {
                             variables.insert(param.clone(), "unknown".to_string());
                         }
-                        collect_expr_variables(body, position, variables, stmt_end);
+                        collect_expr_variables(body, position, variables, stmt_end, tolerant);
                     }
                 }
             }
@@ -612,19 +644,19 @@ fn collect_variables_in_stmts(
                 if within_stmt {
                     for (_, default) in fields {
                         if let Some(expr) = default {
-                            collect_expr_variables(expr, position, variables, stmt_end);
+                            collect_expr_variables(expr, position, variables, stmt_end, tolerant);
                         }
                     }
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) => {
                 if within_stmt {
-                    collect_expr_variables(expr, position, variables, stmt_end);
+                    collect_expr_variables(expr, position, variables, stmt_end, tolerant);
                 }
             }
             StmtKind::Return(Some(expr)) => {
                 if within_stmt {
-                    collect_expr_variables(expr, position, variables, stmt_end);
+                    collect_expr_variables(expr, position, variables, stmt_end, tolerant);
                 }
             }
             StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
@@ -637,16 +669,20 @@ fn collect_expr_variables(
     position: Position,
     variables: &mut HashMap<String, String>,
     end: Option<Span>,
+    tolerant: bool,
 ) {
     match &expr.kind {
         ExprKind::Block(stmts) => {
             if !defined_before(expr.span, position) {
-                collect_variables_in_stmts(stmts, position, variables, Some(expr.span));
+                collect_variables_in_stmts(stmts, position, variables, Some(expr.span), tolerant);
             }
         }
         ExprKind::Lambda { params, body } => {
             let in_body = match &body.kind {
-                ExprKind::Block(_) => !defined_before(body.span, position),
+                ExprKind::Block(_) => {
+                    !defined_before(body.span, position)
+                        || (tolerant && end.is_none_or(|end| cursor_before_span(position, end)))
+                }
                 _ => true,
             };
             if defined_before(expr.span, position)
@@ -656,14 +692,14 @@ fn collect_expr_variables(
                 for param in params {
                     variables.insert(param.clone(), "unknown".to_string());
                 }
-                collect_expr_variables(body, position, variables, end);
+                collect_expr_variables(body, position, variables, end, tolerant);
             }
         }
         _ => {
             let children = expr.children();
             for (index, child) in children.iter().enumerate() {
                 let child_end = children.get(index + 1).map(|next| next.span).or(end);
-                collect_expr_variables(child, position, variables, child_end);
+                collect_expr_variables(child, position, variables, child_end, tolerant);
             }
         }
     }
@@ -744,6 +780,7 @@ fn collect_binding_fields(
     structs: &HashMap<String, Vec<String>>,
     bindings: &mut HashMap<String, Vec<String>>,
     scope_end: Option<Span>,
+    tolerant: bool,
 ) {
     for (index, stmt) in stmts.iter().enumerate() {
         let stmt_end = stmts.get(index + 1).map(|next| next.span).or(scope_end);
@@ -755,7 +792,9 @@ fn collect_binding_fields(
                 value,
             } => {
                 if within_stmt {
-                    collect_binding_fields_expr(value, position, structs, bindings, stmt_end);
+                    collect_binding_fields_expr(
+                        value, position, structs, bindings, stmt_end, tolerant,
+                    );
                 }
                 if defined_before(*name_span, position)
                     && let Some(fields) = infer_field_names(value, structs, bindings)
@@ -771,7 +810,9 @@ fn collect_binding_fields(
             } => {
                 if defined_before(*name_span, position) {
                     let in_body = match &body.kind {
-                        ExprKind::Block(_) => !defined_before(body.span, position),
+                        ExprKind::Block(_) => {
+                            !defined_before(body.span, position) || (tolerant && within_stmt)
+                        }
                         _ => within_stmt,
                     };
                     if in_body {
@@ -779,7 +820,9 @@ fn collect_binding_fields(
                         for param in params {
                             bindings.remove(param);
                         }
-                        collect_binding_fields_expr(body, position, structs, bindings, stmt_end);
+                        collect_binding_fields_expr(
+                            body, position, structs, bindings, stmt_end, tolerant,
+                        );
                     }
                 }
             }
@@ -788,7 +831,7 @@ fn collect_binding_fields(
                     for (_, default) in fields {
                         if let Some(expr) = default {
                             collect_binding_fields_expr(
-                                expr, position, structs, bindings, stmt_end,
+                                expr, position, structs, bindings, stmt_end, tolerant,
                             );
                         }
                     }
@@ -796,7 +839,9 @@ fn collect_binding_fields(
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
                 if within_stmt {
-                    collect_binding_fields_expr(expr, position, structs, bindings, stmt_end);
+                    collect_binding_fields_expr(
+                        expr, position, structs, bindings, stmt_end, tolerant,
+                    );
                 }
             }
             StmtKind::Import { .. }
@@ -813,16 +858,27 @@ fn collect_binding_fields_expr(
     structs: &HashMap<String, Vec<String>>,
     bindings: &mut HashMap<String, Vec<String>>,
     end: Option<Span>,
+    tolerant: bool,
 ) {
     match &expr.kind {
         ExprKind::Block(stmts) => {
             if !defined_before(expr.span, position) {
-                collect_binding_fields(stmts, position, structs, bindings, Some(expr.span));
+                collect_binding_fields(
+                    stmts,
+                    position,
+                    structs,
+                    bindings,
+                    Some(expr.span),
+                    tolerant,
+                );
             }
         }
         ExprKind::Lambda { params, body } => {
             let in_body = match &body.kind {
-                ExprKind::Block(_) => !defined_before(body.span, position),
+                ExprKind::Block(_) => {
+                    !defined_before(body.span, position)
+                        || (tolerant && end.is_none_or(|end| cursor_before_span(position, end)))
+                }
                 _ => true,
             };
             if defined_before(expr.span, position)
@@ -832,14 +888,16 @@ fn collect_binding_fields_expr(
                 for param in params {
                     bindings.remove(param);
                 }
-                collect_binding_fields_expr(body, position, structs, bindings, end);
+                collect_binding_fields_expr(body, position, structs, bindings, end, tolerant);
             }
         }
         _ => {
             let children = expr.children();
             for (index, child) in children.iter().enumerate() {
                 let child_end = children.get(index + 1).map(|next| next.span).or(end);
-                collect_binding_fields_expr(child, position, structs, bindings, child_end);
+                collect_binding_fields_expr(
+                    child, position, structs, bindings, child_end, tolerant,
+                );
             }
         }
     }
