@@ -302,3 +302,77 @@ fn builtin_functions_enforce_argument_counts_at_runtime() {
         assert!(error.to_string().contains("expects"), "{source}: {error}");
     }
 }
+
+#[test]
+fn string_collection_and_math_builtins_work() {
+    assert_eq!(
+        eval_source("slice(\"héllo\", 1, 3)").unwrap(),
+        Value::String("él".to_string())
+    );
+    assert_eq!(
+        eval_source("slice(\"abcdef\", -3)").unwrap(),
+        Value::String("def".to_string())
+    );
+    assert_eq!(
+        eval_source("str(slice([1, 2, 3, 4], 1, 3))").unwrap(),
+        Value::String("[2, 3]".to_string())
+    );
+    assert_eq!(
+        eval_source("let parts = split(\"a,b,c\", \",\"); len(parts) * 10 + len(parts[1])")
+            .unwrap(),
+        int(31)
+    );
+    assert_eq!(
+        eval_source("join([1, \"x\", true], \"-\")").unwrap(),
+        Value::String("1-x-true".to_string())
+    );
+    assert_eq!(
+        eval_source("str(keys({\"b\": 1, \"a\": 2}))").unwrap(),
+        Value::String("[b, a]".to_string())
+    );
+    assert_eq!(
+        eval_source("struct S { first, second }; str(keys(S(1, 2)))").unwrap(),
+        Value::String("[first, second]".to_string())
+    );
+    assert_eq!(eval_source("abs(-5)").unwrap(), int(5));
+    assert_eq!(
+        eval_source("abs(-2.5)").unwrap(),
+        Value::Number(mp_lang::Number::Float(2.5))
+    );
+    assert_eq!(
+        eval_source("floor(1.7)").unwrap(),
+        Value::Number(mp_lang::Number::Float(1.0))
+    );
+    assert_eq!(
+        eval_source("ceil(1.2)").unwrap(),
+        Value::Number(mp_lang::Number::Float(2.0))
+    );
+    assert_eq!(
+        eval_source("sqrt(9)").unwrap(),
+        Value::Number(mp_lang::Number::Float(3.0))
+    );
+    assert_eq!(eval_source("min(3, -2)").unwrap(), int(-2));
+    assert_eq!(eval_source("max(3, 2.5)").unwrap(), int(3));
+    assert_eq!(
+        eval_source("min(2.5, 3)").unwrap(),
+        Value::Number(mp_lang::Number::Float(2.5))
+    );
+
+    for source in [
+        "slice(1, 0)",
+        "slice(\"a\", \"x\")",
+        "split(\"a\", \"\")",
+        "split(1, \",\")",
+        "join(1, \",\")",
+        "keys(1)",
+        "abs(\"x\")",
+        "floor(\"x\")",
+        "ceil(\"x\")",
+        "sqrt(-1)",
+        "min(1)",
+        "max(1, \"x\")",
+        "slice(\"abc\", 0, 1, 2)",
+    ] {
+        assert!(eval_source(source).is_err(), "{source}");
+    }
+}

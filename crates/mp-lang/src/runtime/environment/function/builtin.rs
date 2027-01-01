@@ -24,6 +24,16 @@ pub enum BuiltinFunction {
     Push,
     Pop,
     Time,
+    Slice,
+    Split,
+    Join,
+    Keys,
+    Abs,
+    Floor,
+    Ceil,
+    Sqrt,
+    Min,
+    Max,
 }
 
 impl BuiltinFunction {
@@ -40,6 +50,16 @@ impl BuiltinFunction {
         BuiltinFunction::Push,
         BuiltinFunction::Pop,
         BuiltinFunction::Time,
+        BuiltinFunction::Slice,
+        BuiltinFunction::Split,
+        BuiltinFunction::Join,
+        BuiltinFunction::Keys,
+        BuiltinFunction::Abs,
+        BuiltinFunction::Floor,
+        BuiltinFunction::Ceil,
+        BuiltinFunction::Sqrt,
+        BuiltinFunction::Min,
+        BuiltinFunction::Max,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -55,6 +75,16 @@ impl BuiltinFunction {
             BuiltinFunction::Push => "push",
             BuiltinFunction::Pop => "pop",
             BuiltinFunction::Time => "time",
+            BuiltinFunction::Slice => "slice",
+            BuiltinFunction::Split => "split",
+            BuiltinFunction::Join => "join",
+            BuiltinFunction::Keys => "keys",
+            BuiltinFunction::Abs => "abs",
+            BuiltinFunction::Floor => "floor",
+            BuiltinFunction::Ceil => "ceil",
+            BuiltinFunction::Sqrt => "sqrt",
+            BuiltinFunction::Min => "min",
+            BuiltinFunction::Max => "max",
         }
     }
 }
@@ -239,6 +269,227 @@ fn time(args: Vec<Value>) -> Result<Value, InterpreterError> {
     Ok(Value::Number(Number::Int(now as i128)))
 }
 
+fn check_arity_range(
+    args: &[Value],
+    min: usize,
+    max: usize,
+    name: &str,
+) -> Result<(), InterpreterError> {
+    if args.len() < min || args.len() > max {
+        let expected = if min == max {
+            min.to_string()
+        } else if max == usize::MAX {
+            format!("at least {min}")
+        } else {
+            format!("{min} to {max}")
+        };
+        return Err(InterpreterError::InvalidOperation(format!(
+            "{name}() expects {expected} argument(s), got {}",
+            args.len()
+        )));
+    }
+    Ok(())
+}
+
+fn slice_bound(index: i128, len: usize) -> usize {
+    let len = len as i128;
+    let actual = if index < 0 { len + index } else { index };
+    actual.clamp(0, len) as usize
+}
+
+fn slice(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity_range(&args, 2, 3, "slice")?;
+    let (Some(Value::Number(start)), Some(Value::Number(end_arg))) =
+        (args.get(1), args.get(2).or(args.get(1)))
+    else {
+        return Err(InterpreterError::TypeMismatch(
+            "slice() expects numeric start/end indices".to_string(),
+        ));
+    };
+    let start_index = start.to_int();
+    match &args[0] {
+        Value::String(text) => {
+            let chars: Vec<char> = text.chars().collect();
+            let start = slice_bound(start_index, chars.len());
+            let end = if args.len() == 3 {
+                slice_bound(end_arg.to_int(), chars.len())
+            } else {
+                chars.len()
+            };
+            let result = if start >= end {
+                String::new()
+            } else {
+                chars[start..end].iter().collect()
+            };
+            Ok(Value::String(result))
+        }
+        Value::Array(array) => {
+            let borrowed = array.borrow();
+            let start = slice_bound(start_index, borrowed.len());
+            let end = if args.len() == 3 {
+                slice_bound(end_arg.to_int(), borrowed.len())
+            } else {
+                borrowed.len()
+            };
+            let result = if start >= end {
+                Vec::new()
+            } else {
+                borrowed[start..end].to_vec()
+            };
+            Ok(Value::Array(Rc::new(RefCell::new(result))))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "slice() expects a string or array".to_string(),
+        )),
+    }
+}
+
+fn split(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 2, "split")?;
+    match args.as_slice() {
+        [Value::String(text), Value::String(separator)] => {
+            if separator.is_empty() {
+                return Err(InterpreterError::InvalidOperation(
+                    "split() separator must not be empty".to_string(),
+                ));
+            }
+            let parts = text
+                .split(separator.as_str())
+                .map(|part| Value::String(part.to_string()))
+                .collect();
+            Ok(Value::Array(Rc::new(RefCell::new(parts))))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "split() expects two strings".to_string(),
+        )),
+    }
+}
+
+fn join(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 2, "join")?;
+    match args.as_slice() {
+        [Value::Array(array), Value::String(separator)] => {
+            let borrowed = array.borrow();
+            let parts: Vec<String> = borrowed.iter().map(ToString::to_string).collect();
+            Ok(Value::String(parts.join(separator)))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "join() expects an array and a string separator".to_string(),
+        )),
+    }
+}
+
+fn keys(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "keys")?;
+    let names: Vec<Value> = match &args[0] {
+        Value::Object(object) => object
+            .borrow()
+            .iter()
+            .map(|(key, _)| Value::String(key.clone()))
+            .collect(),
+        Value::StructInstance { fields, .. } => fields
+            .borrow()
+            .iter()
+            .map(|(key, _)| Value::String(key.clone()))
+            .collect(),
+        _ => {
+            return Err(InterpreterError::TypeMismatch(
+                "keys() expects an object or struct".to_string(),
+            ));
+        }
+    };
+    Ok(Value::Array(Rc::new(RefCell::new(names))))
+}
+
+fn abs(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "abs")?;
+    match &args[0] {
+        Value::Number(Number::Int(value)) => value
+            .checked_abs()
+            .map(|v| Value::Number(Number::Int(v)))
+            .ok_or_else(|| InterpreterError::InvalidOperation("Numeric overflow".to_string())),
+        Value::Number(Number::Float(value)) => Ok(Value::Number(Number::Float(value.abs()))),
+        _ => Err(InterpreterError::TypeMismatch(
+            "abs() expects a number".to_string(),
+        )),
+    }
+}
+
+fn floor(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "floor")?;
+    match &args[0] {
+        Value::Number(Number::Int(value)) => Ok(Value::Number(Number::Int(*value))),
+        Value::Number(Number::Float(value)) => Ok(Value::Number(Number::Float(value.floor()))),
+        _ => Err(InterpreterError::TypeMismatch(
+            "floor() expects a number".to_string(),
+        )),
+    }
+}
+
+fn ceil(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "ceil")?;
+    match &args[0] {
+        Value::Number(Number::Int(value)) => Ok(Value::Number(Number::Int(*value))),
+        Value::Number(Number::Float(value)) => Ok(Value::Number(Number::Float(value.ceil()))),
+        _ => Err(InterpreterError::TypeMismatch(
+            "ceil() expects a number".to_string(),
+        )),
+    }
+}
+
+fn sqrt(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "sqrt")?;
+    match &args[0] {
+        Value::Number(number) => {
+            let value = number.to_float();
+            if value < 0.0 {
+                return Err(InterpreterError::InvalidOperation(
+                    "sqrt() requires a non-negative number".to_string(),
+                ));
+            }
+            Ok(Value::Number(Number::Float(value.sqrt())))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "sqrt() expects a number".to_string(),
+        )),
+    }
+}
+
+fn min(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    min_max(args, "min", true)
+}
+
+fn max(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    min_max(args, "max", false)
+}
+
+fn min_max(args: Vec<Value>, name: &str, choose_min: bool) -> Result<Value, InterpreterError> {
+    check_arity(&args, 2, name)?;
+    let (Value::Number(a), Value::Number(b)) = (&args[0], &args[1]) else {
+        return Err(InterpreterError::TypeMismatch(format!(
+            "{name}() expects two numbers"
+        )));
+    };
+    let select_a = match (a, b) {
+        (Number::Int(x), Number::Int(y)) => {
+            if choose_min {
+                x <= y
+            } else {
+                x >= y
+            }
+        }
+        _ => {
+            let (x, y) = (a.to_float(), b.to_float());
+            if choose_min { x <= y } else { x >= y }
+        }
+    };
+    Ok(if select_a {
+        args[0].clone()
+    } else {
+        args[1].clone()
+    })
+}
+
 impl Fun for BuiltinFunction {
     fn call(
         &self,
@@ -258,6 +509,16 @@ impl Fun for BuiltinFunction {
             BuiltinFunction::Type => type_of(args),
             BuiltinFunction::Random => random(args),
             BuiltinFunction::Time => time(args),
+            BuiltinFunction::Slice => slice(args),
+            BuiltinFunction::Split => split(args),
+            BuiltinFunction::Join => join(args),
+            BuiltinFunction::Keys => keys(args),
+            BuiltinFunction::Abs => abs(args),
+            BuiltinFunction::Floor => floor(args),
+            BuiltinFunction::Ceil => ceil(args),
+            BuiltinFunction::Sqrt => sqrt(args),
+            BuiltinFunction::Min => min(args),
+            BuiltinFunction::Max => max(args),
         }
     }
 }

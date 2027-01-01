@@ -80,6 +80,12 @@ straightforward semantics, and includes IDE support via LSP.
 | `push(array, item)`  | Add item to array                 |
 | `pop(array)`         | Remove last item from array       |
 | `time()`             | Get current timestamp             |
+| `slice(x, start[, end])` | Slice string or array (negative indices allowed) |
+| `split(str, sep)`    | Split string into array           |
+| `join(array, sep)`   | Join array elements into string   |
+| `keys(collection)`   | Field names of object/struct      |
+| `abs(x)` / `floor(x)` / `ceil(x)` / `sqrt(x)` | Math helpers        |
+| `min(a, b)` / `max(a, b)` | Smaller/larger of two numbers |
 
 ## Usage
 

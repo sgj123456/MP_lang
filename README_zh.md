@@ -79,6 +79,12 @@ MP 是一种简单易学的动态类型编程语言。它语法简洁、语义�
 | `push(array, item)` | 向数组添加元素 |
 | `pop(array)` | 移除数组最后一个元素 |
 | `time()` | 获取当前时间戳 |
+| `slice(x, start[, end])` | 截取字符串或数组（支持负索引） |
+| `split(str, sep)` | 按分隔符拆分字符串 |
+| `join(array, sep)` | 拼接数组元素为字符串 |
+| `keys(collection)` | 获取对象/结构体字段名数组 |
+| `abs(x)` / `floor(x)` / `ceil(x)` / `sqrt(x)` | 数学函数 |
+| `min(a, b)` / `max(a, b)` | 两数最小值/最大值 |
 
 ### 属性访问
 
