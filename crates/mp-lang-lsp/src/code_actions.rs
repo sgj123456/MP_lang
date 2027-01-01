@@ -188,8 +188,10 @@ fn member_typo_edit(
         .tokens
         .iter()
         .find(|token| token.span.line == line && token.span.column == col)?;
-    let TokenKind::Identifier(token_name) = &member_token.kind else {
-        return None;
+    let (token_name, string_index) = match &member_token.kind {
+        TokenKind::Identifier(name) => (name, false),
+        TokenKind::String(name) => (name, true),
+        _ => return None,
     };
     if token_name.as_str() != member.as_str() {
         return None;
@@ -227,13 +229,18 @@ fn member_typo_edit(
         diagnostic.range.start.line,
         diagnostic.range.start.character + member_token.width() as u32,
     );
+    let new_text = if string_index {
+        format!("\"{suggestion}\"")
+    } else {
+        suggestion.clone()
+    };
     let parsed_uri: tower_lsp_server::ls_types::Uri = uri.parse().ok()?;
     let mut changes = HashMap::new();
     changes.insert(
         parsed_uri,
         vec![TextEdit {
             range: Range::new(diagnostic.range.start, end),
-            new_text: suggestion.clone(),
+            new_text,
         }],
     );
     Some((

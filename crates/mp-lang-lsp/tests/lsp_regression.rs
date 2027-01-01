@@ -1863,3 +1863,37 @@ fn nested_property_access_does_not_resolve_as_module_member_definition() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn code_action_fixes_misspelled_module_export_in_string_index() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_typo_index_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    let main_path = dir.join("main.mp");
+    std::fs::write(&lib_path, "let greet = 1\n").unwrap();
+    let content = "import \"lib.mp\" as lib\nlet x = lib[\"grte\"]\n";
+    std::fs::write(&main_path, content).unwrap();
+    let main_uri = Uri::from_file_path(main_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&main_uri));
+    let member = diagnostics
+        .iter()
+        .find(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .unwrap();
+    let actions =
+        MpCodeActions::new().code_actions(content, &main_uri, std::slice::from_ref(member));
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert_eq!(actions[0].title, "Change 'grte' to 'greet'");
+    let edit = actions[0].edit.as_ref().unwrap();
+    let edits = edit
+        .changes
+        .as_ref()
+        .unwrap()
+        .get(&main_uri.parse().unwrap())
+        .unwrap();
+    assert_eq!(edits[0].new_text, "\"greet\"");
+    assert_eq!(edits[0].range.start, Position::new(1, 12));
+    assert_eq!(edits[0].range.end, Position::new(1, 18));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
