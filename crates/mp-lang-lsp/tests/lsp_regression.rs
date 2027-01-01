@@ -116,6 +116,31 @@ fn inlay_hints_use_scopes_for_shadowed_variables() {
 }
 
 #[test]
+fn type_inference_unifies_matching_if_branches() {
+    let content = "let number = if true { 1 } else { 2 }\nlet text = if true { \"a\" } else { \"b\" }\nlet mixed = if true { 1 } else { \"b\" }\nmixed\n";
+    let hints = MpInlayHints::new().provide(content);
+    let label_for = |line: u32| {
+        hints
+            .iter()
+            .find(|hint| hint.position.line == line)
+            .map(|hint| match &hint.label {
+                InlayHintLabel::String(text) => text.clone(),
+                _ => String::new(),
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(label_for(0), ": int");
+    assert_eq!(label_for(1), ": string");
+    assert_eq!(label_for(2), "");
+
+    let items = MpCompleter::new().complete(content, Position::new(4, 0));
+    let mixed = items.iter().find(|item| item.label == "mixed").unwrap();
+    assert_eq!(mixed.detail.as_deref(), Some("unknown"));
+    let number = items.iter().find(|item| item.label == "number").unwrap();
+    assert_eq!(number.detail.as_deref(), Some("int"));
+}
+
+#[test]
 fn type_inference_tracks_string_variables_and_shadowed_builtins() {
     let content = "let prefix = \"mp\"\nlet text = prefix + \"!\"\n";
     let hints = MpInlayHints::new().provide(content);

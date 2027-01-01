@@ -313,7 +313,22 @@ pub fn infer_type_with_vars(expr: &Expr, get_var: &dyn Fn(&str) -> Option<String
             TokenKind::Not => "bool".to_string(),
             _ => "unknown".to_string(),
         },
-        ExprKind::If { .. } => "unknown".to_string(),
+        ExprKind::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            let Some(else_branch) = else_branch else {
+                return "unknown".to_string();
+            };
+            let then_type = infer_type_with_vars(then_branch, get_var);
+            let else_type = infer_type_with_vars(else_branch, get_var);
+            if then_type == else_type && then_type != "unknown" {
+                then_type
+            } else {
+                "unknown".to_string()
+            }
+        }
         ExprKind::While { .. } => "nil".to_string(),
         ExprKind::Call { .. } => "unknown".to_string(),
         ExprKind::Lambda { .. } => "function".to_string(),
