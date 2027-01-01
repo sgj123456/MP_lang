@@ -1743,3 +1743,28 @@ fn module_member_references_ignore_shadowed_alias_in_importer() {
     assert!(changes.contains_key(&module_uri));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_export_completion_prefers_open_document_contents() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_complete_open_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    let main_path = dir.join("main.mp");
+    std::fs::write(&lib_path, "let old = 1\n").unwrap();
+    let content = "import \"lib.mp\" as lib\nlib.";
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(lib_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let mut documents = std::collections::HashMap::new();
+    documents.insert(module_uri, "let fresh = 1\n".to_string());
+    let items = MpCompleter::new().complete_with_uri_and_documents(
+        content,
+        Position::new(1, 4),
+        Some(&main_uri),
+        &documents,
+    );
+    let labels: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["fresh"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

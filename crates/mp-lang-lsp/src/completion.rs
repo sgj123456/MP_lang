@@ -42,6 +42,18 @@ impl MpCompleter {
         position: Position,
         uri: Option<&str>,
     ) -> Vec<CompletionItem> {
+        self.complete_with_uri_and_documents(content, position, uri, &HashMap::new())
+    }
+
+    /// Like `complete_with_uri`, but prefers unsaved contents of open module
+    /// documents over reading module files from disk.
+    pub fn complete_with_uri_and_documents(
+        &self,
+        content: &str,
+        position: Position,
+        uri: Option<&str>,
+        documents: &HashMap<String, String>,
+    ) -> Vec<CompletionItem> {
         let mut items = Vec::new();
         let lines: Vec<&str> = content.lines().collect();
 
@@ -84,7 +96,8 @@ impl MpCompleter {
                 .rev()
                 .collect();
             if !receiver.is_empty() {
-                let fields = self.get_property_completions(content, position, &receiver, uri);
+                let fields =
+                    self.get_property_completions(content, position, &receiver, uri, documents);
                 if !fields.is_empty() {
                     return fields;
                 }
@@ -268,6 +281,7 @@ impl MpCompleter {
         position: Position,
         receiver: &str,
         uri: Option<&str>,
+        documents: &HashMap<String, String>,
     ) -> Vec<CompletionItem> {
         let document = parse_document(content);
         if !document.lexer_errors.is_empty() {
@@ -297,7 +311,12 @@ impl MpCompleter {
         let Some(resolved) = resolve_import_path(&import_path, uri) else {
             return Vec::new();
         };
-        let Ok(source) = std::fs::read_to_string(resolved) else {
+        let module_uri = Uri::from_file_path(&resolved).map(|module_uri| module_uri.to_string());
+        let source = module_uri
+            .as_deref()
+            .and_then(|module_uri| documents.get(module_uri).cloned())
+            .or_else(|| std::fs::read_to_string(&resolved).ok());
+        let Some(source) = source else {
             return Vec::new();
         };
         let module_document = parse_document(&source);
