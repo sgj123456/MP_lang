@@ -141,7 +141,11 @@ fn unused_import_edit(
     let line_index = diagnostic.range.start.line as usize;
     let line_text = content.split('\n').nth(line_index)?;
     let trimmed = line_text.trim();
-    if !trimmed.starts_with("import \"") || !trimmed.ends_with(&format!(" as {alias}")) {
+    let statement = trimmed
+        .strip_suffix(';')
+        .map(str::trim_end)
+        .unwrap_or(trimmed);
+    if !statement.starts_with("import \"") || !statement.ends_with(&format!(" as {alias}")) {
         return None;
     }
     let start = Position::new(diagnostic.range.start.line, 0);

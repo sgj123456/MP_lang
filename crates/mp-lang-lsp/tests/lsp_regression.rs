@@ -2248,3 +2248,27 @@ fn code_action_removes_unused_import() {
     assert_eq!(edits[0].new_text, "");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn code_action_removes_unused_import_with_semicolon() {
+    let dir =
+        std::env::temp_dir().join(format!("mp_lsp_remove_import_semi_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let content = "import \"lib.mp\" as unused;\nlet x = 1\n";
+    std::fs::write(&main_path, content).unwrap();
+    let main_uri = Uri::from_file_path(main_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&main_uri));
+    let unused = diagnostics
+        .iter()
+        .find(|d| d.code == Some(NumberOrString::String("MP016".to_string())))
+        .unwrap();
+    let actions =
+        MpCodeActions::new().code_actions(content, &main_uri, std::slice::from_ref(unused));
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert_eq!(actions[0].title, "Remove unused import 'unused'");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
