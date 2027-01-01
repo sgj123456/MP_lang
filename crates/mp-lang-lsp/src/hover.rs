@@ -1,4 +1,5 @@
-use crate::shared::{builtin, parse_document, resolve_import_path};
+use crate::modules::module_member_at;
+use crate::shared::{builtin, find_import_path_for_alias, parse_document, resolve_import_path};
 use mp_lang::{
     lexer::TokenKind,
     parser::{Expr, ExprKind, Stmt, StmtKind},
@@ -68,6 +69,15 @@ impl MpHover {
                     import_path_for_alias(ast, token.span.line, token.span.column)
                 {
                     format!("**{name}** - Module imported from `{path}`")
+                } else if let Some(receiver) =
+                    module_member_at(tokens, token.span.line, token.span.column)
+                        .filter(|(_, member)| member == name)
+                        .map(|(receiver, _)| receiver)
+                    && let Some(import_path) = find_import_path_for_alias(ast, &receiver)
+                    && let Some(uri) = uri
+                    && resolve_import_path(&import_path, uri).is_some()
+                {
+                    format!("**{name}** - Module export from `{import_path}`")
                 } else {
                     format!("**{name}**")
                 }

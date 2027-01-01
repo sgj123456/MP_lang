@@ -1270,3 +1270,25 @@ fn module_member_analysis_prefers_open_document_contents() {
     assert_eq!(module_occurrences[0].range.start.character, 3);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn hover_on_module_member_shows_export_origin() {
+    let dir =
+        std::env::temp_dir().join(format!("mp_lsp_import_member_hover_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "fn greet(name) { return name }\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlib.greet(\"mp\")";
+    let hover = MpHover::new()
+        .hover_with_uri(content, Position::new(1, 4), Some(&uri))
+        .expect("module member hover");
+    let tower_lsp_server::ls_types::HoverContents::Scalar(
+        tower_lsp_server::ls_types::MarkedString::String(text),
+    ) = hover.contents
+    else {
+        panic!("expected scalar hover");
+    };
+    assert!(text.contains("Module export from `lib.mp`"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
