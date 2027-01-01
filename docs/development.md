@@ -11,6 +11,7 @@ cargo clippy --workspace --lib
 cargo run -p mp-cli --bin mp -- examples/01_basics.mp
 cargo run -p mp-cli --bin mp -- --format path/to/file.mp
 cargo run -p mp-cli --bin mp -- --format --inplace path/to/file.mp
+cargo run -p mp-cli --bin mp -- --format --check path/to/file.mp
 cargo build -p mp-lang-lsp
 ```
 

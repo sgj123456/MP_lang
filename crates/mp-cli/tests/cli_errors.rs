@@ -212,3 +212,34 @@ fn format_reads_stdin_and_rejects_inplace_stdin() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("--inplace"));
 }
+
+#[test]
+fn format_check_reports_unformatted_input() {
+    let formatted = temp_file("let x = 1 + 2;\nprint(x)\n");
+    let status = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--format", "--check"])
+        .arg(&formatted)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let unformatted = temp_file("let x=1+2;\nprint(x)\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--format", "--check"])
+        .arg(&unformatted)
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&formatted);
+    let _ = fs::remove_file(&unformatted);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("would be reformatted"), "{stderr}");
+    assert!(output.stdout.is_empty());
+
+    let conflict = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--format", "--check", "--inplace", "missing.mp"])
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("cannot be used together"));
+}
