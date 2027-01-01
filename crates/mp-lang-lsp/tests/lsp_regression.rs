@@ -2636,6 +2636,28 @@ fn variable_completion_respects_parameters_and_scopes() {
 }
 
 #[test]
+fn variable_completion_does_not_leak_function_or_lambda_parameters() {
+    let content = "fn f(param) {\n    let inner = 1\n}\n\n";
+    let labels: Vec<String> = MpCompleter::new()
+        .complete(content, Position::new(4, 0))
+        .into_iter()
+        .map(|item| item.label)
+        .collect();
+    assert!(!labels.iter().any(|label| label == "param"), "{labels:?}");
+    assert!(!labels.iter().any(|label| label == "inner"), "{labels:?}");
+    assert!(labels.iter().any(|label| label == "f"), "{labels:?}");
+
+    let lambda = "let fnv = fn(param) {\n    param\n}\n\n";
+    let labels: Vec<String> = MpCompleter::new()
+        .complete(lambda, Position::new(4, 0))
+        .into_iter()
+        .map(|item| item.label)
+        .collect();
+    assert!(!labels.iter().any(|label| label == "param"), "{labels:?}");
+    assert!(labels.iter().any(|label| label == "fnv"), "{labels:?}");
+}
+
+#[test]
 fn completion_works_on_trailing_blank_line() {
     let completer = MpCompleter::new();
     for content in ["let value = 1\n", "let value = 1\r\n"] {

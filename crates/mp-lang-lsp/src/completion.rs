@@ -578,7 +578,11 @@ fn collect_variables_in_stmts(
             } => {
                 if defined_before(*name_span, position) {
                     variables.insert(name.clone(), format!("fn({})", params.join(", ")));
-                    if within_stmt {
+                    let in_body = match &body.kind {
+                        ExprKind::Block(_) => !defined_before(body.span, position),
+                        _ => within_stmt,
+                    };
+                    if in_body {
                         for param in params {
                             variables.insert(param.clone(), "unknown".to_string());
                         }
@@ -641,8 +645,13 @@ fn collect_expr_variables(
             }
         }
         ExprKind::Lambda { params, body } => {
+            let in_body = match &body.kind {
+                ExprKind::Block(_) => !defined_before(body.span, position),
+                _ => true,
+            };
             if defined_before(expr.span, position)
                 && end.is_none_or(|end| cursor_before_span(position, end))
+                && in_body
             {
                 for param in params {
                     variables.insert(param.clone(), "unknown".to_string());
