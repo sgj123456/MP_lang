@@ -7,7 +7,7 @@ use crate::shared::{
     infer_type_with_vars, parse_document, resolve_import_path, utf16_column_to_char_index,
     visible_local_bindings,
 };
-use mp_lang::lexer::TokenKind;
+use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
 #[derive(Debug)]
@@ -517,8 +517,24 @@ impl MpCompleter {
     }
 }
 
+fn cursor_before_span(position: Position, span: Span) -> bool {
+    let cursor = (position.line as usize + 1, position.character as usize + 1);
+    cursor < (span.line, span.column)
+}
+
 fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<String, String>) {
-    for stmt in ast {
+    collect_variables_in_stmts(ast, position, variables, None);
+}
+
+fn collect_variables_in_stmts(
+    stmts: &[Stmt],
+    position: Position,
+    variables: &mut HashMap<String, String>,
+    scope_end: Option<Span>,
+) {
+    for (index, stmt) in stmts.iter().enumerate() {
+        let stmt_end = stmts.get(index + 1).map(|next| next.span).or(scope_end);
+        let within_stmt = stmt_end.is_none_or(|end| cursor_before_span(position, end));
         match &stmt.kind {
             StmtKind::Let {
                 name,
@@ -530,7 +546,9 @@ fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<S
                 }
                 let var_type = infer_type_with_vars(value, &|n| variables.get(n).cloned());
                 variables.insert(name.clone(), var_type);
-                collect_expr_variables(value, position, variables);
+                if within_stmt {
+                    collect_expr_variables(value, position, variables, stmt_end);
+                }
             }
             StmtKind::Function {
                 name,
@@ -540,8 +558,13 @@ fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<S
             } => {
                 if defined_before(*name_span, position) {
                     variables.insert(name.clone(), format!("fn({})", params.join(", ")));
+                    if within_stmt {
+                        for param in params {
+                            variables.insert(param.clone(), "unknown".to_string());
+                        }
+                        collect_expr_variables(body, position, variables, stmt_end);
+                    }
                 }
-                collect_expr_variables(body, position, variables);
             }
             StmtKind::Import {
                 alias, alias_span, ..
@@ -562,16 +585,24 @@ fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<S
                         format!("struct {{ {} }}", fields_str.join(", ")),
                     );
                 }
-                for (_, default) in fields {
-                    if let Some(expr) = default {
-                        collect_expr_variables(expr, position, variables);
+                if within_stmt {
+                    for (_, default) in fields {
+                        if let Some(expr) = default {
+                            collect_expr_variables(expr, position, variables, stmt_end);
+                        }
                     }
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) => {
-                collect_expr_variables(expr, position, variables);
+                if within_stmt {
+                    collect_expr_variables(expr, position, variables, stmt_end);
+                }
             }
-            StmtKind::Return(Some(expr)) => collect_expr_variables(expr, position, variables),
+            StmtKind::Return(Some(expr)) => {
+                if within_stmt {
+                    collect_expr_variables(expr, position, variables, stmt_end);
+                }
+            }
             StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
         }
     }
@@ -581,33 +612,29 @@ fn collect_expr_variables(
     expr: &Expr,
     position: Position,
     variables: &mut HashMap<String, String>,
+    end: Option<Span>,
 ) {
     match &expr.kind {
-        ExprKind::Block(stmts) => collect_variables(stmts, position, variables),
-        ExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            collect_expr_variables(condition, position, variables);
-            collect_expr_variables(then_branch, position, variables);
-            if let Some(else_b) = else_branch {
-                collect_expr_variables(else_b, position, variables);
+        ExprKind::Block(stmts) => {
+            if !defined_before(expr.span, position) {
+                collect_variables_in_stmts(stmts, position, variables, Some(expr.span));
             }
-        }
-        ExprKind::While { condition, body } => {
-            collect_expr_variables(condition, position, variables);
-            collect_expr_variables(body, position, variables);
         }
         ExprKind::Lambda { params, body } => {
-            for param in params {
-                variables.insert(param.clone(), "unknown".to_string());
+            if defined_before(expr.span, position)
+                && end.is_none_or(|end| cursor_before_span(position, end))
+            {
+                for param in params {
+                    variables.insert(param.clone(), "unknown".to_string());
+                }
+                collect_expr_variables(body, position, variables, end);
             }
-            collect_expr_variables(body, position, variables);
         }
         _ => {
-            for child in expr.children() {
-                collect_expr_variables(child, position, variables);
+            let children = expr.children();
+            for (index, child) in children.iter().enumerate() {
+                let child_end = children.get(index + 1).map(|next| next.span).or(end);
+                collect_expr_variables(child, position, variables, child_end);
             }
         }
     }

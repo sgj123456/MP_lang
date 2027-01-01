@@ -2319,6 +2319,40 @@ fn field_completion_does_not_leak_bindings_across_scopes() {
 }
 
 #[test]
+fn variable_completion_respects_parameters_and_scopes() {
+    let content = "let outer = 1\nfn f(param) {\n    let inner = 2\n    \n}\nfn g(other) {\n    let hidden = 3\n}\nouter\n";
+    let inside = MpCompleter::new().complete(content, Position::new(3, 4));
+    let inside_labels: Vec<_> = inside.iter().map(|item| item.label.as_str()).collect();
+    for expected in ["outer", "f", "param", "inner"] {
+        assert!(
+            inside_labels.contains(&expected),
+            "missing {expected}: {inside_labels:?}"
+        );
+    }
+    for leaked in ["other", "hidden"] {
+        assert!(
+            !inside_labels.contains(&leaked),
+            "unexpected {leaked}: {inside_labels:?}"
+        );
+    }
+
+    let outside = MpCompleter::new().complete(content, Position::new(8, 0));
+    let outside_labels: Vec<_> = outside.iter().map(|item| item.label.as_str()).collect();
+    for expected in ["outer", "f", "g"] {
+        assert!(
+            outside_labels.contains(&expected),
+            "missing {expected}: {outside_labels:?}"
+        );
+    }
+    for leaked in ["param", "inner", "other", "hidden"] {
+        assert!(
+            !outside_labels.contains(&leaked),
+            "unexpected {leaked}: {outside_labels:?}"
+        );
+    }
+}
+
+#[test]
 fn document_highlights_answer_local_and_module_member_occurrences() {
     let content = "let value = 1\nlet other = value + value\n";
     let highlights = MpRename::new()
