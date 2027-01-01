@@ -5,7 +5,7 @@
 - crate：`crates/mp-lang-lsp`，`lib` 名称 `mp_lang_lsp`，二进制 `mp-lang-lsp`。
 - 依赖：`mp_lang = { path = "../mp-lang" }`、`mp-lang-formatter = { path = "../mp-lang-formatter" }`、`tower-lsp-server`、`tokio`。核心语言库不感知 LSP 与格式化器。
 - 入口 `src/main.rs`：通过 stdio 启动 `LspService::build(MpLanguageServer::new).finish()`。
-- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`formatting`、`hover`、`inlay_hint`、`modules`、`rename`、`signature_help`、`symbols`、`shared`。
+- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`folding`、`formatting`、`hover`、`inlay_hint`、`modules`、`rename`、`signature_help`、`symbols`、`shared`。
 
 ## 2. 解析缓存（`shared::parse_document`）
 
@@ -90,6 +90,11 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `modules::document_links` 为可解析的 `import "path"` 路径字符串生成 `DocumentLink`（UTF-16 范围包含引号，目标为 canonical 模块文件 URI，tooltip 为 `Open module "<path>"`）；无法解析的导入不生成链接。
 - `server` 声明 `document_link_provider`（`resolve_provider: false`）并实现 `textDocument/documentLink`。
 
+### folding_range
+
+- `MpFoldingRanges::folding_ranges` 基于 token 流匹配 `{`/`}`，为跨多行的花括号区域生成 `FoldingRange`（kind 为 `Region`），按起始行与结束行排序；单行区域不折叠。
+- `server` 声明 `folding_range_provider` 并实现 `textDocument/foldingRange`。
+
 ### hover
 
 - 关键字与字面量显示基础说明；`import ... as alias` 的别名悬停显示导入路径，`import "path"` 的路径字符串在 `file://` 文档下显示解析后的模块绝对路径或未找到提示；`alias.member` 的成员名或 `alias["member"]` 的字符串键悬停显示其导出来源模块（若别名在该位置被局部绑定遮蔽，则不显示模块来源）；`let`/`fn`/`struct` 等常规符号显示名称或 builtin 文档。
@@ -134,7 +139,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `formatting` 声明 `documentFormattingProvider`，调用 `MpFormatting::document_formatting`。
 - `range_formatting` 声明 `documentRangeFormattingProvider`：按行范围截取完整行，剥离公共缩进后由 `mp_lang_formatter::format_code` 格式化并恢复缩进；选区无法独立解析时返回空结果，不产生破坏性编辑。
 - 实现 `workspace/symbol`（trait 方法名 `symbol`），跨所有打开的文档及工作区根目录下的 `.mp` 文件搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
-- `document_link` 声明 `document_link_provider` 并返回可解析导入路径的文档链接；声明 `workspace.workspaceFolders` 支持（`supported: true`、`changeNotifications: true`），处理 `workspace/didChangeWorkspaceFolders` 动态增删工作区根目录，供 `workspace/symbol` 磁盘扫描使用。
+- `document_link` 声明 `document_link_provider` 并返回可解析导入路径的文档链接；`folding_range` 声明 `folding_range_provider` 并返回多行花括号折叠范围；声明 `workspace.workspaceFolders` 支持（`supported: true`、`changeNotifications: true`），处理 `workspace/didChangeWorkspaceFolders` 动态增删工作区根目录，供 `workspace/symbol` 磁盘扫描使用。
 
 ## 5. 与核心库的一致性清单
 

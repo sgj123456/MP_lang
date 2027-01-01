@@ -10,6 +10,7 @@ use crate::code_actions::MpCodeActions;
 use crate::completion::MpCompleter;
 use crate::definition::MpDefinition;
 use crate::diagnostics::MpDiagnostics;
+use crate::folding::MpFoldingRanges;
 use crate::formatting::MpFormatting;
 use crate::hover::MpHover;
 use crate::inlay_hint::MpInlayHints;
@@ -32,6 +33,7 @@ pub struct MpLanguageServer {
     rename: MpRename,
     signature_help: MpSignatureHelp,
     formatting: MpFormatting,
+    folding: MpFoldingRanges,
 }
 
 impl MpLanguageServer {
@@ -50,6 +52,7 @@ impl MpLanguageServer {
             rename: MpRename::new(),
             signature_help: MpSignatureHelp::new(),
             formatting: MpFormatting::new(),
+            folding: MpFoldingRanges::new(),
         }
     }
 }
@@ -94,6 +97,7 @@ impl LanguageServer for MpLanguageServer {
                     resolve_provider: Some(false),
                     work_done_progress_options: Default::default(),
                 }),
+                folding_range_provider: Some(FoldingRangeProviderCapability::Simple(true)),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 workspace: Some(WorkspaceServerCapabilities {
                     workspace_folders: Some(WorkspaceFoldersServerCapabilities {
@@ -246,6 +250,13 @@ impl LanguageServer for MpLanguageServer {
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
         Ok(self.hover.hover_with_uri(content, position, Some(&uri)))
+    }
+
+    async fn folding_range(&self, params: FoldingRangeParams) -> Result<Option<Vec<FoldingRange>>> {
+        let uri = params.text_document.uri.to_string();
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(Some(self.folding.folding_ranges(content)))
     }
 
     async fn document_link(&self, params: DocumentLinkParams) -> Result<Option<Vec<DocumentLink>>> {

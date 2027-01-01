@@ -2193,3 +2193,13 @@ fn document_links_resolve_import_paths() {
     assert_eq!(links[0].tooltip.as_deref(), Some("Open module \"lib.mp\""));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn folding_ranges_cover_multiline_brace_blocks() {
+    use mp_lang_lsp::folding::MpFoldingRanges;
+    let content = "fn f() {\n    if true {\n        return 1\n    }\n}\nstruct Point { x, y }\n";
+    let ranges = MpFoldingRanges::new().folding_ranges(content);
+    assert_eq!(ranges.len(), 2, "{ranges:?}");
+    assert_eq!((ranges[0].start_line, ranges[0].end_line), (0, 4));
+    assert_eq!((ranges[1].start_line, ranges[1].end_line), (1, 3));
+}

@@ -87,6 +87,11 @@ async fn initialize_advertises_editor_capabilities() {
     );
     assert!(capabilities["documentLinkProvider"].is_object());
     assert!(
+        capabilities["foldingRangeProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
         capabilities["workspaceSymbolProvider"]
             .as_bool()
             .unwrap_or(false)
@@ -151,6 +156,19 @@ async fn server_handles_document_features_over_jsonrpc() {
     assert_eq!(
         definition["range"]["start"]["line"], 0,
         "definition: {definition}"
+    );
+
+    let folding = request(
+        &mut service,
+        "textDocument/foldingRange",
+        json!({"textDocument": {"uri": uri}}),
+        31,
+    )
+    .await;
+    let folding = folding.as_array().expect("folding ranges array");
+    assert!(
+        folding.iter().any(|range| range["startLine"] == 0),
+        "folding ranges: {folding:?}"
     );
 
     let highlights = request(
