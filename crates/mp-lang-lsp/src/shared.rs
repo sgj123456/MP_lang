@@ -526,7 +526,7 @@ pub fn resolve_import_path(path: &str, uri: &str) -> Option<PathBuf> {
     canonical.is_file().then_some(canonical)
 }
 
-fn defined_before(span: Span, position: Position) -> bool {
+pub fn defined_before(span: Span, position: Position) -> bool {
     let def_line = span.line;
     let cursor_line = position.line as usize + 1;
     if def_line != cursor_line {

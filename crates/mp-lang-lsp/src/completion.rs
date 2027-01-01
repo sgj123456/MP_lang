@@ -3,8 +3,9 @@ use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
-    BUILTINS, builtin, document_directory, find_import_path_for_alias, infer_type_with_vars,
-    parse_document, resolve_import_path, utf16_column_to_char_index, visible_local_bindings,
+    BUILTINS, builtin, defined_before, document_directory, find_import_path_for_alias,
+    infer_type_with_vars, parse_document, resolve_import_path, utf16_column_to_char_index,
+    visible_local_bindings,
 };
 use mp_lang::lexer::TokenKind;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -511,15 +512,6 @@ impl MpCompleter {
             ..Default::default()
         }]
     }
-}
-
-fn defined_before(span: mp_lang::lexer::Span, position: Position) -> bool {
-    let def_line = span.line;
-    let cursor_line = position.line as usize + 1;
-    if def_line != cursor_line {
-        return def_line < cursor_line;
-    }
-    span.column.saturating_sub(1) <= position.character as usize
 }
 
 fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<String, String>) {
