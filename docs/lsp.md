@@ -5,7 +5,7 @@
 - crate：`crates/mp-lang-lsp`，`lib` 名称 `mp_lang_lsp`，二进制 `mp-lang-lsp`。
 - 依赖：`mp_lang = { path = "../mp-lang" }`、`mp-lang-formatter = { path = "../mp-lang-formatter" }`、`tower-lsp-server`、`tokio`。核心语言库不感知 LSP 与格式化器。
 - 入口 `src/main.rs`：通过 stdio 启动 `LspService::build(MpLanguageServer::new).finish()`。
-- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`formatting`、`hover`、`inlay_hint`、`rename`、`signature_help`、`symbols`、`shared`。
+- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`formatting`、`hover`、`inlay_hint`、`modules`、`rename`、`signature_help`、`symbols`、`shared`。
 
 ## 2. 解析缓存（`shared::parse_document`）
 
@@ -77,7 +77,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `goto_definition_workspace` 先在当前文档解析，未命中时按同名在其它打开文档的声明符号中查找，供 `server` 的 `textDocument/definition` 使用。
 - 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义；`import ... as alias` 的定义位于别名声明的 `alias_span`；光标位于 `import "path"` 的路径字符串上时，相对当前文件路径解析并跳转到对应的模块文件（仅文件存在且源 URI 为 `file://` 时生效）；光标位于 `alias.member` 的成员名上时，解析模块文件并跳转到其顶层定义位置。
 - `references_workspace` 使用与 rename 相同的 AST 作用域索引：顶层绑定在打开文档间视为 workspace 全局符号，跨文档收集定义与未解析引用；局部遮蔽的引用不会被混入，范围使用 UTF-16 `name_range`。
-- 对 `alias.member` 模块成员引用，`references_workspace` 与 `workspace_occurrences`/rename 会解析对应模块文件：收集模块源文件中的 `member` 标识符，以及当前与其它打开文档中导入同一 canonical 模块的 `alias.member` 访问（支持跨文件重命名）。
+- 对 `alias.member` 模块成员引用，`references_workspace` 与 `workspace_occurrences`/rename 会通过 `modules` 解析对应模块文件（若模块也在打开文档中则优先使用其未保存内容）：收集模块源文件中的 `member` 标识符，以及当前与其它打开文档中导入同一 canonical 模块的 `alias.member` 访问（支持跨文件重命名）。
 
 ### hover
 

@@ -1240,3 +1240,33 @@ fn module_member_references_and_rename_span_module_and_importers() {
     assert!(changes.contains_key(&other_uri.parse::<Uri>().unwrap()));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_analysis_prefers_open_document_contents() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_dirty_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "fn stale() { return 1 }\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let main_content = "import \"lib.mp\" as lib\nlib.fresh()";
+    let dirty_module = "fn fresh() { return 2 }\n";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), main_content.to_string());
+    docs.insert(module_uri.clone(), dirty_module.to_string());
+
+    let locations = MpDefinition::new()
+        .references_workspace(main_content, Position::new(1, 4), &main_uri, &docs)
+        .expect("references from dirty module");
+    let module_occurrences: Vec<_> = locations
+        .iter()
+        .filter(|loc| loc.uri.as_str() == module_uri)
+        .collect();
+    assert_eq!(module_occurrences.len(), 1, "{locations:?}");
+    assert_eq!(module_occurrences[0].range.start.line, 0);
+    assert_eq!(module_occurrences[0].range.start.character, 3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

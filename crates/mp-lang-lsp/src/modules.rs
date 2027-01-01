@@ -60,8 +60,11 @@ pub fn module_member_occurrences(
     let (alias, member) = module_member_at(&document.tokens, line, col)?;
     let import_path = find_import_path_for_alias(&document.ast, &alias)?;
     let target = resolve_import_path(&import_path, uri)?;
-    let module_source = std::fs::read_to_string(&target).ok()?;
     let module_uri = Uri::from_file_path(&target)?.to_string();
+    let module_source = documents
+        .get(&module_uri)
+        .cloned()
+        .or_else(|| std::fs::read_to_string(&target).ok())?;
 
     let mut occurrences = Vec::new();
     let mut seen: HashSet<(String, usize, usize)> = HashSet::new();
