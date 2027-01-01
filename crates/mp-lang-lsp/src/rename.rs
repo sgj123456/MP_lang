@@ -126,6 +126,11 @@ impl MpRename {
         uri: &str,
         documents: &HashMap<String, String>,
     ) -> Option<(String, Vec<WorkspaceOccurrence>)> {
+        if let Some(found) =
+            crate::modules::module_member_occurrences(content, position, uri, documents)
+        {
+            return Some(found);
+        }
         let index = build_index(content)?;
         let document = parse_document(content);
         let token = identifier_token_at(&document.tokens, position)?;

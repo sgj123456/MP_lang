@@ -1179,3 +1179,64 @@ fn goto_definition_resolves_module_member_access() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_references_and_rename_span_module_and_importers() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_rename_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(
+        &module_path,
+        "let value = 1\nfn greet(name) { return name }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let other_path = dir.join("other.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let other_uri = Uri::from_file_path(&other_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap()).unwrap();
+
+    let main_content = "import \"lib.mp\" as lib\nlib.greet(\"mp\")";
+    let other_content = "import \"lib.mp\" as m\nm.greet(\"other\")";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), main_content.to_string());
+    docs.insert(other_uri.clone(), other_content.to_string());
+
+    let definition = MpDefinition::new();
+    let locations = definition
+        .references_workspace(main_content, Position::new(1, 4), &main_uri, &docs)
+        .expect("module member references");
+    assert_eq!(locations.len(), 3, "{locations:?}");
+    let module_refs = locations.iter().filter(|loc| loc.uri == module_uri).count();
+    assert_eq!(module_refs, 1);
+
+    let rename = MpRename::new();
+    let prepared = rename
+        .prepare_rename_workspace(main_content, Position::new(1, 4), &main_uri, &docs)
+        .expect("prepare module member rename");
+    let tower_lsp_server::ls_types::PrepareRenameResponse::Range(range) = prepared else {
+        panic!("expected range response");
+    };
+    assert_eq!((range.start.line, range.start.character), (1, 4));
+    assert_eq!((range.end.line, range.end.character), (1, 9));
+
+    let edit = rename
+        .rename_workspace(
+            main_content,
+            Position::new(1, 4),
+            "welcome",
+            &main_uri,
+            &docs,
+        )
+        .expect("rename module member");
+    let changes = edit.changes.unwrap();
+    assert_eq!(changes.len(), 3);
+    for (uri, edits) in &changes {
+        assert_eq!(edits.len(), 1, "uri {uri:?}: {edits:?}");
+        assert_eq!(edits[0].new_text, "welcome");
+    }
+    assert!(changes.contains_key(&module_uri));
+    assert!(changes.contains_key(&main_uri.parse::<Uri>().unwrap()));
+    assert!(changes.contains_key(&other_uri.parse::<Uri>().unwrap()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -3,6 +3,7 @@ use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
 
+use crate::modules::{module_member_at, module_member_occurrences};
 use crate::rename::MpRename;
 use crate::shared::{
     find_import_path_for_alias, is_builtin_function, name_range, parse_document,
@@ -43,7 +44,7 @@ impl MpDefinition {
         if let Some(path) = find_import_path_at(tokens, line, col) {
             return import_definition(&path, uri);
         }
-        if let Some((receiver, member)) = find_import_member_at(tokens, line, col)
+        if let Some((receiver, member)) = module_member_at(tokens, line, col)
             && let Some(import_path) = find_import_path_for_alias(&document.ast, &receiver)
             && let Some(definition) = module_member_definition(&import_path, &member, uri)
         {
@@ -160,6 +161,12 @@ impl MpDefinition {
         uri: &str,
         documents: &HashMap<String, String>,
     ) -> Option<Vec<Location>> {
+        if let Some((name, occurrences)) =
+            module_member_occurrences(content, position, uri, documents)
+        {
+            let locations = crate::modules::occurrence_locations(&name, occurrences);
+            return (!locations.is_empty()).then_some(locations);
+        }
         let (name, occurrences) =
             MpRename::new().workspace_occurrences(content, position, uri, documents)?;
         let locations: Vec<Location> = occurrences
@@ -312,37 +319,6 @@ fn import_definition(path: &str, uri: &str) -> Option<GotoDefinitionResponse> {
         uri: target,
         range: Range::new(Position::new(0, 0), Position::new(0, 0)),
     }))
-}
-
-fn find_import_member_at(
-    tokens: &[mp_lang::lexer::Token],
-    line: usize,
-    col: usize,
-) -> Option<(String, String)> {
-    let ignored = |kind: &TokenKind| matches!(kind, TokenKind::Comment(_) | TokenKind::Newline);
-    for (index, token) in tokens.iter().enumerate() {
-        let width = token.width();
-        if token.span.line != line
-            || col < token.span.column
-            || col >= token.span.column.saturating_add(width)
-        {
-            continue;
-        }
-        let TokenKind::Identifier(member) = &token.kind else {
-            continue;
-        };
-        let mut previous = tokens[..index].iter().rev().filter(|t| !ignored(&t.kind));
-        let dot = previous.next()?;
-        if !matches!(dot.kind, TokenKind::Dot | TokenKind::Colon) {
-            continue;
-        }
-        let receiver_token = previous.next()?;
-        let TokenKind::Identifier(receiver) = &receiver_token.kind else {
-            continue;
-        };
-        return Some((receiver.clone(), member.clone()));
-    }
-    None
 }
 
 fn module_member_definition(
