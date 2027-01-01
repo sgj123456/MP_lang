@@ -12,8 +12,9 @@ use crate::{
 
 #[derive(Debug, Clone)]
 pub struct UserFunction {
+    pub name: Option<Box<str>>,
     pub params: Vec<String>,
-    pub body: Expr,
+    pub body: Box<Expr>,
     /// Lexical environment captured when the function was defined. This makes
     /// MP use lexical (not dynamic) scoping.
     pub closure: Rc<RefCell<Environment>>,
@@ -64,8 +65,9 @@ impl Fun for UserFunction {
 impl UserFunction {
     pub fn new(params: Vec<String>, body: Expr, closure: Rc<RefCell<Environment>>) -> Self {
         Self {
+            name: None,
             params,
-            body,
+            body: Box::new(body),
             closure,
         }
     }

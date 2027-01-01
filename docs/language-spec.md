@@ -135,5 +135,6 @@ let q = Person("Bob", 30);
 - 词法错误：未知字符、非法数字、非法转义、未闭合字符串/注释。
 - 语法错误：解析器容错继续并收集多个 `ParserError`。
 - 运行时错误：未定义变量、重定义、类型不匹配、越界、除零、参数数量、缺少必填字段、递归过深、非法赋值目标、控制流越界（顶层 `return`、循环外 `break/continue`）。
-- 普通运行时错误带语句位置显示为 `Error at line:column: ...`；`Return`/`Break`/`Continue` 作为内部控制流不附加 span。
-- CLI 运行/REPL 错误额外输出 `error: ...`、`--> 文件:行:列`、对应源码行与 `^` 列指示符。
+- 普通运行时错误优先定位到出错表达式（变量、属性、调用表达式等），无表达式位置时回退到语句位置，显示为 `Error at line:column: ...`；`Return`/`Break`/`Continue` 作为内部控制流不附加 span。
+- 函数调用错误附加 `WithCallStack` 调用帧（外层到内层），帧记录函数/结构体名与调用点 span；CLI 与错误 `Display` 展示 `in <function> at line:column`。
+- CLI 运行/REPL 错误额外输出 `error: ...`、`--> 文件:行:列`、对应源码行与 `^` 列指示符；有调用栈时追加 `in <function> (called at 文件:行:列)` 行。

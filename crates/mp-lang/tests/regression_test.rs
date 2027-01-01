@@ -235,8 +235,12 @@ fn multiline_expressions_are_allowed() {
 fn runtime_errors_include_source_span() {
     let error = eval_source("let x = 1;\nlet y = missing;").unwrap_err();
     assert!(
-        error.to_string().contains("Error at 2:"),
+        error.to_string().contains("Error at 2:9:"),
         "error was: {error}"
+    );
+    assert_eq!(
+        error.source_span(),
+        Some(mp_lang::lexer::Span { line: 2, column: 9 })
     );
 }
 
@@ -416,4 +420,33 @@ fn script_arguments_are_available_via_args_builtin() {
         Value::String("b".to_string())
     );
     assert!(eval_source("args(1)").is_err());
+}
+
+#[test]
+fn runtime_errors_track_expression_span_and_call_stack() {
+    let error =
+        eval_source("fn inner() { return missing }\nfn outer() { return inner() }\nouter()")
+            .unwrap_err();
+    assert_eq!(
+        error.source_span(),
+        Some(mp_lang::lexer::Span {
+            line: 1,
+            column: 21
+        })
+    );
+    let stack: Vec<_> = error
+        .call_stack()
+        .iter()
+        .map(|frame| (frame.function.as_str(), frame.span.line))
+        .collect();
+    assert_eq!(stack, vec![("outer", 3), ("inner", 2)]);
+    assert!(error.to_string().contains("in outer"), "{error}");
+
+    let arity = eval_source("fn f(a) { a }\nf(1, 2)").unwrap_err();
+    assert_eq!(
+        arity.source_span(),
+        Some(mp_lang::lexer::Span { line: 2, column: 1 })
+    );
+    assert_eq!(arity.call_stack().len(), 1);
+    assert_eq!(arity.call_stack()[0].function, "f");
 }

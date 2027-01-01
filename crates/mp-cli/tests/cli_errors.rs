@@ -47,9 +47,9 @@ fn runtime_error_cli_output_contains_source_snippet() {
         stderr.contains("error: Undefined variable: missing"),
         "{stderr}"
     );
-    assert!(stderr.contains(":2:5"), "{stderr}");
+    assert!(stderr.contains(":2:9"), "{stderr}");
     assert!(stderr.contains("2 | let b = missing;"), "{stderr}");
-    assert!(stderr.contains("|     ^"), "{stderr}");
+    assert!(stderr.contains("|         ^"), "{stderr}");
 }
 
 #[test]
@@ -139,5 +139,27 @@ fn cli_passes_script_arguments_to_args_builtin() {
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
         "[first, second]"
+    );
+}
+
+#[test]
+fn runtime_error_cli_output_includes_call_stack() {
+    let path = temp_file("fn inner() { return missing }\nfn outer() { return inner() }\nouter()\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("error: Undefined variable: missing"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("in outer"), "{stderr}");
+    assert!(stderr.contains("in inner"), "{stderr}");
+    assert!(
+        stderr.contains("1 | fn inner() { return missing }"),
+        "{stderr}"
     );
 }

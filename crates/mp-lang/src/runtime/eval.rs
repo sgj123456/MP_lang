@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::{
-    lexer::TokenKind,
+    lexer::{Span, TokenKind},
     parser::{Expr, ExprKind, Stmt, StmtKind},
     runtime::{
         environment::{
@@ -10,7 +10,7 @@ use crate::{
             function::{Fun, Function, UserFunction},
             value::{Number, ObjectData, StructDef, Value},
         },
-        error::InterpreterError,
+        error::{CallFrame, InterpreterError},
     },
 };
 
@@ -118,9 +118,7 @@ pub(crate) fn eval_stmt_ctx(
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
     match eval_stmt_inner(stmt, env, ctx) {
-        Err(error)
-            if !is_control_flow(&error) && !matches!(error, InterpreterError::WithSpan { .. }) =>
-        {
+        Err(error) if !is_control_flow(&error) && error.source_span().is_none() => {
             Err(error.with_span(stmt.span))
         }
         other => other,
@@ -194,12 +192,21 @@ fn eval_stmt_inner(
     }
 }
 
+fn expression_error_span(expr: &Expr) -> Span {
+    match &expr.kind {
+        ExprKind::Parenthesized(inner) => expression_error_span(inner),
+        ExprKind::Index { object, .. } => object.start_span(),
+        ExprKind::Call { callee, .. } => callee.start_span(),
+        _ => expr.span,
+    }
+}
+
 pub(crate) fn eval_expr_ctx(
     expr: &Expr,
     env: &Rc<RefCell<Environment>>,
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
-    match &expr.kind {
+    let result = match &expr.kind {
         ExprKind::Number(n) => Ok(Value::Number(n.clone())),
         ExprKind::Boolean(b) => Ok(Value::Boolean(*b)),
         ExprKind::String(s) => Ok(Value::String(s.clone())),
@@ -210,14 +217,17 @@ pub(crate) fn eval_expr_ctx(
             None => Err(InterpreterError::UndefinedVariable(name.clone())),
         },
         ExprKind::Lambda { params, body } => Ok(Value::Function(Function::User(UserFunction {
+            name: None,
             params: params.clone(),
-            body: (**body).clone(),
+            body: body.clone(),
             closure: env.clone(),
         }))),
         ExprKind::BinaryOp { left, op, right } => eval_binary_op(left, op, right, env, ctx),
         ExprKind::UnaryOp { op, expr } => eval_unary_op(op, expr, env, ctx),
-        ExprKind::FunctionCall { name, args } => eval_named_call(name, args, env, ctx),
-        ExprKind::Call { callee, args } => eval_dynamic_call(callee, args, env, ctx),
+        ExprKind::FunctionCall { name, args } => eval_named_call(name, args, expr.span, env, ctx),
+        ExprKind::Call { callee, args } => {
+            eval_dynamic_call(callee, args, callee.start_span(), env, ctx)
+        }
         ExprKind::If {
             condition,
             then_branch,
@@ -229,6 +239,12 @@ pub(crate) fn eval_expr_ctx(
         ExprKind::Object(properties) => eval_object(properties, env, ctx),
         ExprKind::Index { object, index } => eval_index(object, index, env, ctx),
         ExprKind::GetProperty { object, property } => eval_get_property(object, property, env, ctx),
+    };
+    match result {
+        Err(error) if !is_control_flow(&error) && error.source_span().is_none() => {
+            Err(error.with_span(expression_error_span(expr)))
+        }
+        other => other,
     }
 }
 
@@ -389,10 +405,32 @@ fn eval_binary_op(
     }
 }
 
+fn function_display_name(function: &Function) -> String {
+    match function {
+        Function::Builtin(builtin) => builtin.name().to_string(),
+        Function::User(user) => user.name.as_deref().unwrap_or("<lambda>").to_string(),
+        Function::Struct(def) => def.name.clone(),
+    }
+}
+
+fn attach_call_frame(
+    result: Result<Value, InterpreterError>,
+    function: String,
+    span: Span,
+) -> Result<Value, InterpreterError> {
+    match result {
+        Err(error) if !is_control_flow(&error) => {
+            Err(error.with_call_frame(CallFrame { function, span }))
+        }
+        other => other,
+    }
+}
+
 #[inline(never)]
 fn eval_named_call(
     name: &str,
     args: &[Expr],
+    call_span: Span,
     env: &Rc<RefCell<Environment>>,
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
@@ -403,14 +441,21 @@ fn eval_named_call(
     let binding = env.borrow().get(name);
     match binding {
         Some(crate::runtime::environment::value::EnvironmentValue::Struct(def)) => {
-            construct_struct(&def, args_values, ctx)
+            let result = construct_struct(&def, args_values, ctx);
+            attach_call_frame(result, def.name.clone(), call_span)
         }
         Some(crate::runtime::environment::value::EnvironmentValue::Function(function)) => {
-            function.call(args_values, env, ctx)
+            let frame_name = function_display_name(&function);
+            let result = function.call(args_values, env, ctx);
+            attach_call_frame(result, frame_name, call_span)
         }
         Some(crate::runtime::environment::value::EnvironmentValue::Variable(Value::Function(
             function,
-        ))) => function.call(args_values, env, ctx),
+        ))) => {
+            let frame_name = function_display_name(&function);
+            let result = function.call(args_values, env, ctx);
+            attach_call_frame(result, frame_name, call_span)
+        }
         Some(crate::runtime::environment::value::EnvironmentValue::Variable(_)) => Err(
             InterpreterError::TypeMismatch(format!("'{name}' is not callable")),
         ),
@@ -422,6 +467,7 @@ fn eval_named_call(
 fn eval_dynamic_call(
     callee: &Expr,
     args: &[Expr],
+    call_span: Span,
     env: &Rc<RefCell<Environment>>,
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
@@ -431,7 +477,11 @@ fn eval_dynamic_call(
         args_values.push(eval_expr_ctx(arg, env, ctx)?);
     }
     match callee_value {
-        Value::Function(function) => function.call(args_values, env, ctx),
+        Value::Function(function) => {
+            let frame_name = function_display_name(&function);
+            let result = function.call(args_values, env, ctx);
+            attach_call_frame(result, frame_name, call_span)
+        }
         other => Err(InterpreterError::TypeMismatch(format!(
             "Value of type '{}' is not callable",
             type_name(&other)

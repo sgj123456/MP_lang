@@ -87,10 +87,11 @@ impl Environment {
             return Err(InterpreterError::RedefinedVariable(name));
         }
         self.locals.insert(
-            name,
+            name.clone(),
             EnvironmentValue::Function(Function::User(UserFunction {
+                name: Some(name.into_boxed_str()),
                 params,
-                body,
+                body: Box::new(body),
                 closure,
             })),
         );

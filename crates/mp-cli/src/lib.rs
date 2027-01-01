@@ -1,7 +1,6 @@
 use std::fs;
 
 use mp_lang::InterpreterError;
-use mp_lang::lexer::Span;
 
 /// Format a source diagnostic with line, column and a caret under the source
 /// snippet. Columns follow the lexer convention (1-based, UTF-16 units).
@@ -40,26 +39,19 @@ fn utf16_prefix(line: &str, units: usize) -> String {
     prefix
 }
 
-fn strip_span(error: &InterpreterError) -> &InterpreterError {
-    match error {
-        InterpreterError::WithSpan { error, .. } => strip_span(error),
-        other => other,
-    }
-}
-
-fn error_span(error: &InterpreterError) -> Option<Span> {
-    match error {
-        InterpreterError::WithSpan { span, .. } => Some(*span),
-        _ => None,
-    }
-}
-
 fn format_runtime_error(source: &str, filename: &str, error: &InterpreterError) -> String {
-    let message = strip_span(error).to_string();
-    match error_span(error) {
+    let message = error.root_cause().to_string();
+    let mut output = match error.source_span() {
         Some(span) => format_diagnostic(source, filename, span.line, span.column, &message),
         None => format!("error: {message}"),
+    };
+    for frame in error.call_stack() {
+        output.push_str(&format!(
+            "\n  in {} (called at {filename}:{}:{})",
+            frame.function, frame.span.line, frame.span.column
+        ));
     }
+    output
 }
 
 pub fn run_file(filename: &str) -> Result<(), String> {
