@@ -326,7 +326,7 @@ impl MpCompleter {
         let mut structs: HashMap<String, Vec<String>> = HashMap::new();
         collect_struct_fields(&document.ast, &mut structs);
         let mut bindings: HashMap<String, Vec<String>> = HashMap::new();
-        collect_binding_fields(&document.ast, position, &structs, &mut bindings);
+        collect_binding_fields(&document.ast, position, &structs, &mut bindings, None);
         let visible_locals = visible_local_bindings(&document.ast, position);
         if visible_locals.contains(receiver) && !bindings.contains_key(receiver) {
             return Vec::new();
@@ -743,15 +743,20 @@ fn collect_binding_fields(
     position: Position,
     structs: &HashMap<String, Vec<String>>,
     bindings: &mut HashMap<String, Vec<String>>,
+    scope_end: Option<Span>,
 ) {
-    for stmt in stmts {
+    for (index, stmt) in stmts.iter().enumerate() {
+        let stmt_end = stmts.get(index + 1).map(|next| next.span).or(scope_end);
+        let within_stmt = stmt_end.is_none_or(|end| cursor_before_span(position, end));
         match &stmt.kind {
             StmtKind::Let {
                 name,
                 name_span,
                 value,
             } => {
-                collect_binding_fields_expr(value, position, structs, bindings);
+                if within_stmt {
+                    collect_binding_fields_expr(value, position, structs, bindings, stmt_end);
+                }
                 if defined_before(*name_span, position)
                     && let Some(fields) = infer_field_names(value, structs, bindings)
                 {
@@ -764,23 +769,35 @@ fn collect_binding_fields(
                 body,
                 ..
             } => {
-                if defined_before(*name_span, position) && !defined_before(body.span, position) {
-                    // Parameters shadow outer bindings; their field types are unknown.
-                    for param in params {
-                        bindings.remove(param);
+                if defined_before(*name_span, position) {
+                    let in_body = match &body.kind {
+                        ExprKind::Block(_) => !defined_before(body.span, position),
+                        _ => within_stmt,
+                    };
+                    if in_body {
+                        // Parameters shadow outer bindings; their field types are unknown.
+                        for param in params {
+                            bindings.remove(param);
+                        }
+                        collect_binding_fields_expr(body, position, structs, bindings, stmt_end);
                     }
-                    collect_binding_fields_expr(body, position, structs, bindings);
                 }
             }
             StmtKind::Struct { fields, .. } => {
-                for (_, default) in fields {
-                    if let Some(expr) = default {
-                        collect_binding_fields_expr(expr, position, structs, bindings);
+                if within_stmt {
+                    for (_, default) in fields {
+                        if let Some(expr) = default {
+                            collect_binding_fields_expr(
+                                expr, position, structs, bindings, stmt_end,
+                            );
+                        }
                     }
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                collect_binding_fields_expr(expr, position, structs, bindings);
+                if within_stmt {
+                    collect_binding_fields_expr(expr, position, structs, bindings, stmt_end);
+                }
             }
             StmtKind::Import { .. }
             | StmtKind::Break
@@ -795,24 +812,34 @@ fn collect_binding_fields_expr(
     position: Position,
     structs: &HashMap<String, Vec<String>>,
     bindings: &mut HashMap<String, Vec<String>>,
+    end: Option<Span>,
 ) {
     match &expr.kind {
         ExprKind::Block(stmts) => {
             if !defined_before(expr.span, position) {
-                collect_binding_fields(stmts, position, structs, bindings);
+                collect_binding_fields(stmts, position, structs, bindings, Some(expr.span));
             }
         }
         ExprKind::Lambda { params, body } => {
-            if defined_before(expr.span, position) && !defined_before(body.span, position) {
+            let in_body = match &body.kind {
+                ExprKind::Block(_) => !defined_before(body.span, position),
+                _ => true,
+            };
+            if defined_before(expr.span, position)
+                && end.is_none_or(|end| cursor_before_span(position, end))
+                && in_body
+            {
                 for param in params {
                     bindings.remove(param);
                 }
-                collect_binding_fields_expr(body, position, structs, bindings);
+                collect_binding_fields_expr(body, position, structs, bindings, end);
             }
         }
         _ => {
-            for child in expr.children() {
-                collect_binding_fields_expr(child, position, structs, bindings);
+            let children = expr.children();
+            for (index, child) in children.iter().enumerate() {
+                let child_end = children.get(index + 1).map(|next| next.span).or(end);
+                collect_binding_fields_expr(child, position, structs, bindings, child_end);
             }
         }
     }
