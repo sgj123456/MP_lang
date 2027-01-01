@@ -30,6 +30,15 @@ for f in examples/*.mp; do cargo run -q -p mp-cli --bin mp -- "$f" >/dev/null; d
 
 CI 配置位于 `.github/workflows/ci.yml`，会在 push / pull request 时执行上述检查并验证全部示例可运行、可格式化。
 
+VS Code 扩展（`vscode-extension/`）构建与打包：
+
+```bash
+cd vscode-extension
+npm ci
+npm run compile
+npm run package   # 生成 mp-lang-lsp-0.1.0.vsix（首次会通过 npx 获取 @vscode/vsce）
+```
+
 ## 2. 新增或修改变量/表达式/语句
 
 推荐阅读与修改顺序：

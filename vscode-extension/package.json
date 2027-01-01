@@ -83,7 +83,7 @@
   "scripts": {
     "lint": "eslint .",
     "compile": "tsc -p ./",
-    "package": "tsc && vsce package",
+    "package": "tsc -p ./ && npx --yes @vscode/vsce package",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run lint",
     "test": "node ./test/runTest.js"

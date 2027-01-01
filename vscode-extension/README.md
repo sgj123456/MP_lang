@@ -21,8 +21,16 @@ cargo build -p mp-lang-lsp
 
 ```bash
 cd vscode-extension
-npm install
+npm ci
 npm run compile
 ```
 
-Package a VSIX with `npm run package` when `@vscode/vsce` is installed.
+Package a VSIX into `vscode-extension/mp-lang-lsp-0.1.0.vsix`:
+
+```bash
+npm run package
+```
+
+The `package` script compiles with `tsc` and invokes `npx --yes @vscode/vsce package`
+(requires network access the first time `@vscode/vsce` is fetched). Install the
+result locally with `code --install-extension mp-lang-lsp-0.1.0.vsix`.
