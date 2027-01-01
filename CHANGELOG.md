@@ -13,7 +13,7 @@
 - AST-based formatter preserving comments, blank lines, postfix `.` property access and trailing newline.
 
 ### LSP (`mp-lang-lsp`)
-- Diagnostics MP001–MP016 (including unreachable code and unused variables with deferred closure awareness).
+- Diagnostics MP001–MP017 (including unreachable code, unused variables with deferred closure awareness, and unresolved import paths when a file URI/path is known).
 - Completion (members/fields, argument hints), hover, go-to-definition, references, scope-aware rename with cross-document workspace symbols, workspace/document symbols, signature help, code actions (unused variable `_` prefix, unreachable block removal), inlay hints, incremental document sync, bounded content-keyed LRU parse cache, document and range formatting.
 
 ### CLI (`mp-cli`)

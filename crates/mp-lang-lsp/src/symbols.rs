@@ -80,6 +80,7 @@ impl MpSymbols {
                 path,
                 alias,
                 alias_span,
+                ..
             } => {
                 if alias.is_empty() {
                     return;

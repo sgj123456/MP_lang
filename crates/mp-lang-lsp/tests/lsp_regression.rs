@@ -1077,3 +1077,33 @@ fn hover_on_import_path_shows_resolved_module() {
     assert!(text.contains("Module not found"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn diagnostics_report_missing_import_paths_only_with_file_uri() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_diag_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let diagnostics = MpDiagnostics::new();
+
+    let content =
+        "import \"lib.mp\" as lib\nlib.value\nimport \"missing.mp\" as missing\nmissing.value";
+    let (items, _) = diagnostics.analyze_with_uri(content, Some(&uri));
+    let missing: Vec<_> = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP017".to_string())))
+        .collect();
+    assert_eq!(missing.len(), 1, "{items:?}");
+    assert_eq!(missing[0].range.start.line, 2);
+
+    // Without a file URI there is no base directory, so path existence is skipped.
+    let (plain, _) = diagnostics.analyze(content);
+    assert!(
+        plain
+            .iter()
+            .all(|d| d.code != Some(NumberOrString::String("MP017".to_string()))),
+        "{plain:?}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

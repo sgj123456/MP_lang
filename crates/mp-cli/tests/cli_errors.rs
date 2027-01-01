@@ -311,3 +311,43 @@ fn cli_run_resolves_relative_imports_from_script_directory() {
     assert!(result, "stderr: {stderr}");
     assert_eq!(stdout.trim(), "hi mp");
 }
+
+#[test]
+fn lint_checks_relative_import_paths_for_files_but_not_stdin() {
+    let dir = std::env::temp_dir().join(format!("mp_cli_lint_import_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("main.mp");
+    fs::write(&script, "import \"missing.mp\" as lib\nlib.value\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--lint")
+        .arg(&script)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let failed = !output.status.success();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(failed);
+    assert!(
+        stderr.contains("error: [MP017] Cannot resolve import 'missing.mp'"),
+        "{stderr}"
+    );
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--lint", "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"import \"missing.mp\" as lib\nlib.value\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("MP017"), "{stderr}");
+}

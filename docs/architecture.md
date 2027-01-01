@@ -43,7 +43,7 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 
 ## 3. AST（`parser/ast.rs`）
 
-- 顶层 `StmtKind`：`Import { path, alias, alias_span }`、`Let { name, name_span, value }`、`Function { name, name_span, params, body }`、`Struct { name, name_span, fields }`、`Expr`、`Result`、`Return`、`Break`、`Continue`。
+- 顶层 `StmtKind`：`Import { path, path_span, alias, alias_span }`、`Let { name, name_span, value }`、`Function { name, name_span, params, body }`、`Struct { name, name_span, fields }`、`Expr`、`Result`、`Return`、`Break`、`Continue`。
 - `Result` 表示块尾/程序尾表达式值；parser 在语句序列结束时把最后一条 `Expr` 替换为 `Result`，与是否有分号无关。
 - `ExprKind` 包含：字面量、`Variable`、`BinaryOp`、`UnaryOp`、`FunctionCall { name, args }`（直接按名调用）、`Call { callee, args }`（任意表达式调用）、`Lambda { params, body }`、`If`、`While`、`Block`、`Array`、`Object`、`Index`、`GetProperty`、`Parenthesized`。
 - `Expr::children()` 是通用遍历入口；新增 AST 变体时必须同步更新它以及各遍历实现。

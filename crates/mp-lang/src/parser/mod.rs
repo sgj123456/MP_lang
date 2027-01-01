@@ -155,20 +155,22 @@ impl Parser {
 
     fn import_statement(&mut self) -> Stmt {
         let import_span = self.previous().span;
-        let path = match &self.peek().kind {
+        let (path, path_span) = match &self.peek().kind {
             TokenKind::String(path) => {
                 let path = path.clone();
+                let span = self.peek().span;
                 self.advance();
-                path
+                (path, span)
             }
             _ => {
                 let token = self.peek().clone();
+                let span = token.span;
                 self.report_error(ParserError::new(
-                    token.span,
+                    span,
                     error::ParserErrorKind::UnexpectedToken(token),
                     "Expect string path after 'import'".into(),
                 ));
-                String::new()
+                (String::new(), span)
             }
         };
         self.consume(&TokenKind::As, "Expect 'as' after import path");
@@ -177,6 +179,7 @@ impl Parser {
         Stmt {
             kind: StmtKind::Import {
                 path,
+                path_span,
                 alias,
                 alias_span,
             },

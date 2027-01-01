@@ -165,6 +165,7 @@ pub struct Stmt {
 pub enum StmtKind {
     Import {
         path: String,
+        path_span: Span,
         alias: String,
         alias_span: Span,
     },

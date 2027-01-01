@@ -182,7 +182,8 @@ fn run_lint(args: &[String]) -> ExitCode {
                 }
             }
         };
-        for diagnostic in mp_lang_lsp::diagnostics::lint_source(&source) {
+        let path = (file != "-").then(|| std::path::Path::new(file.as_str()));
+        for diagnostic in mp_lang_lsp::diagnostics::lint_source_with_path(&source, path) {
             found = true;
             let message = match diagnostic.code {
                 Some(code) => format!("[{code}] {}", diagnostic.message),

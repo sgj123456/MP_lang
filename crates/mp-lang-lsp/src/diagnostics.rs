@@ -4,7 +4,8 @@ use std::str::FromStr;
 use tower_lsp_server::{Client, ls_types::*};
 
 use crate::shared::{
-    builtin, infer_type_with_vars, is_builtin_function, parse_document, single_char_range,
+    builtin, infer_type_with_vars, is_builtin_function, parse_document, resolve_import_path,
+    single_char_range,
 };
 use mp_lang::lexer::Span;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -29,6 +30,22 @@ pub struct LintDiagnostic {
 
 pub fn lint_source(content: &str) -> Vec<LintDiagnostic> {
     let (diagnostics, _) = MpDiagnostics::new().analyze(content);
+    to_lint_diagnostics(diagnostics)
+}
+
+/// Lint a source file while resolving relative `import` paths against `path`
+/// (for example the file being checked by `mp --lint`). `None` skips import
+/// path existence checks, as for stdin input.
+pub fn lint_source_with_path(content: &str, path: Option<&std::path::Path>) -> Vec<LintDiagnostic> {
+    let uri = path
+        .and_then(|path| std::fs::canonicalize(path).ok())
+        .and_then(Uri::from_file_path)
+        .map(|uri| uri.to_string());
+    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(content, uri.as_deref());
+    to_lint_diagnostics(diagnostics)
+}
+
+fn to_lint_diagnostics(diagnostics: Vec<Diagnostic>) -> Vec<LintDiagnostic> {
     diagnostics
         .into_iter()
         .map(|diagnostic| LintDiagnostic {
@@ -66,20 +83,36 @@ impl MpDiagnostics {
     }
 
     pub async fn publish(&self, client: &Client, uri: &str, content: &str) {
-        let (diagnostics, _) = self.analyze(content);
+        let (diagnostics, _) = self.analyze_with_uri(content, Some(uri));
         if let Ok(uri) = Uri::from_str(uri) {
             client.publish_diagnostics(uri, diagnostics, None).await;
         }
     }
 
     pub fn analyze(&self, content: &str) -> (Vec<Diagnostic>, Vec<VariableType>) {
-        let (diagnostics, variable_types, _) = self.analyze_with_ast(content);
+        self.analyze_with_uri(content, None)
+    }
+
+    pub fn analyze_with_uri(
+        &self,
+        content: &str,
+        uri: Option<&str>,
+    ) -> (Vec<Diagnostic>, Vec<VariableType>) {
+        let (diagnostics, variable_types, _) = self.analyze_with_ast_and_uri(content, uri);
         (diagnostics, variable_types)
     }
 
     pub fn analyze_with_ast(
         &self,
         content: &str,
+    ) -> (Vec<Diagnostic>, Vec<VariableType>, Vec<Stmt>) {
+        self.analyze_with_ast_and_uri(content, None)
+    }
+
+    fn analyze_with_ast_and_uri(
+        &self,
+        content: &str,
+        uri: Option<&str>,
     ) -> (Vec<Diagnostic>, Vec<VariableType>, Vec<Stmt>) {
         let mut diagnostics = Vec::new();
 
@@ -109,8 +142,54 @@ impl MpDiagnostics {
         let mut analyzer = StaticAnalyzer::new();
         let (static_diagnostics, variable_types) = analyzer.analyze(&document.ast);
         diagnostics.extend(static_diagnostics);
+        if let Some(uri) = uri {
+            collect_import_path_diagnostics(&document.ast, uri, &mut diagnostics);
+        }
 
         (diagnostics, variable_types, document.ast.clone())
+    }
+}
+
+fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Vec<Diagnostic>) {
+    fn visit_expr(expr: &Expr, uri: &str, diagnostics: &mut Vec<Diagnostic>) {
+        if let ExprKind::Block(stmts) = &expr.kind {
+            collect_import_path_diagnostics(stmts, uri, diagnostics);
+        }
+        for child in expr.children() {
+            visit_expr(child, uri, diagnostics);
+        }
+    }
+
+    for stmt in ast {
+        match &stmt.kind {
+            StmtKind::Import {
+                path, path_span, ..
+            } => {
+                if resolve_import_path(path, uri).is_none() {
+                    diagnostics.push(Diagnostic {
+                        range: single_char_range(*path_span),
+                        severity: Some(DiagnosticSeverity::ERROR),
+                        code: Some(NumberOrString::String("MP017".to_string())),
+                        source: Some("mp-lang".to_string()),
+                        message: format!("Cannot resolve import '{path}'"),
+                        ..Default::default()
+                    });
+                }
+            }
+            StmtKind::Let { value, .. } => visit_expr(value, uri, diagnostics),
+            StmtKind::Function { body, .. } => visit_expr(body, uri, diagnostics),
+            StmtKind::Struct { fields, .. } => {
+                for (_, default) in fields {
+                    if let Some(expr) = default {
+                        visit_expr(expr, uri, diagnostics);
+                    }
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                visit_expr(expr, uri, diagnostics);
+            }
+            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+        }
     }
 }
 
