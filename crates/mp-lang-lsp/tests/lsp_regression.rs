@@ -3,7 +3,7 @@ use mp_lang_lsp::{
     diagnostics::MpDiagnostics, hover::MpHover, inlay_hint::MpInlayHints, rename::MpRename,
     signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
-use tower_lsp_server::ls_types::{NumberOrString, Position};
+use tower_lsp_server::ls_types::{NumberOrString, Position, Uri};
 
 #[test]
 fn diagnostics_do_not_duplicate_lexer_errors() {
@@ -1004,4 +1004,36 @@ fn hover_describes_import_keywords_and_module_aliases() {
         panic!("expected scalar hover");
     };
     assert!(text.contains("lib.mp"), "{text}");
+}
+
+#[test]
+fn goto_definition_opens_imported_module_file() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_goto_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    std::fs::write(&main_path, "import \"lib.mp\" as lib\nlib.value\n").unwrap();
+    let uri = Uri::from_file_path(&main_path).unwrap();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap()).unwrap();
+
+    let definition = MpDefinition::new();
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) = definition
+        .goto_definition(
+            "import \"lib.mp\" as lib\nlib.value",
+            Position::new(0, 8),
+            uri.as_str(),
+        )
+    else {
+        panic!("expected import path definition");
+    };
+    assert_eq!(location.uri, module_uri);
+
+    let missing = definition.goto_definition(
+        "import \"missing.mp\" as lib\nlib.value",
+        Position::new(0, 8),
+        uri.as_str(),
+    );
+    assert!(missing.is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
 }

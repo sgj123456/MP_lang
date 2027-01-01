@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
@@ -37,6 +38,9 @@ impl MpDefinition {
 
         let line = position.line as usize + 1;
         let col = position.character as usize + 1;
+        if let Some(path) = find_import_path_at(tokens, line, col) {
+            return import_definition(&path, uri);
+        }
         let target_name = self.find_identifier_at(tokens, line, col)?;
 
         if is_builtin_function(&target_name) {
@@ -264,4 +268,51 @@ fn collect_expr_definitions(expr: &Expr, symbols: &mut HashMap<String, Vec<Span>
             }
         }
     }
+}
+
+fn find_import_path_at(
+    tokens: &[mp_lang::lexer::Token],
+    line: usize,
+    col: usize,
+) -> Option<String> {
+    for (index, token) in tokens.iter().enumerate() {
+        let width = token.width();
+        if token.span.line != line
+            || col < token.span.column
+            || col >= token.span.column.saturating_add(width)
+        {
+            continue;
+        }
+        let TokenKind::String(path) = &token.kind else {
+            continue;
+        };
+        let previous = tokens[..index]
+            .iter()
+            .rev()
+            .find(|prior| !matches!(prior.kind, TokenKind::Comment(_) | TokenKind::Newline));
+        if previous.is_some_and(|prior| prior.kind == TokenKind::Import) {
+            return Some(path.clone());
+        }
+    }
+    None
+}
+
+fn import_definition(path: &str, uri: &str) -> Option<GotoDefinitionResponse> {
+    let source_uri = Uri::from_str(uri).ok()?;
+    let source_path = source_uri.to_file_path()?;
+    let base: PathBuf = source_path.parent()?.to_path_buf();
+    let candidate = if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        base.join(path)
+    };
+    let canonical = candidate.canonicalize().ok()?;
+    if !canonical.is_file() {
+        return None;
+    }
+    let target = Uri::from_file_path(canonical)?;
+    Some(GotoDefinitionResponse::Scalar(Location {
+        uri: target,
+        range: Range::new(Position::new(0, 0), Position::new(0, 0)),
+    }))
 }
