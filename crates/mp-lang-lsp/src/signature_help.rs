@@ -66,54 +66,88 @@ impl MpSignatureHelp {
         let open_index = find_open_paren(&before_cursor)?;
         let active_parameter = count_active_parameter(&before_cursor[open_index + 1..]);
         let callee_token = before_cursor.get(open_index.checked_sub(1)?)?;
-        let TokenKind::Identifier(name) = &callee_token.kind else {
-            return None;
-        };
-
-        if let Some(spec) = builtin(name) {
-            let label = spec
-                .doc
-                .split(" - ")
-                .next()
-                .unwrap_or(spec.name)
-                .to_string();
-            return Some(SignatureHelp {
-                signatures: vec![SignatureInformation {
-                    label,
-                    documentation: Some(Documentation::String(spec.doc.to_string())),
-                    parameters: None,
-                    active_parameter: None,
-                }],
-                active_signature: Some(0),
-                active_parameter: None,
-            });
-        }
-
-        let qualified_receiver = if open_index >= 3
-            && matches!(
-                before_cursor[open_index - 2].kind,
-                TokenKind::Dot | TokenKind::Colon
-            ) {
-            match &before_cursor[open_index - 3].kind {
-                TokenKind::Identifier(receiver)
-                    if !visible_local_bindings(&document.ast, position).contains(receiver) =>
-                {
-                    Some(receiver.as_str())
+        let (name, qualified_receiver, indexed) = match &callee_token.kind {
+            TokenKind::Identifier(name) => {
+                let is_member = open_index >= 3
+                    && matches!(
+                        before_cursor[open_index - 2].kind,
+                        TokenKind::Dot | TokenKind::Colon
+                    );
+                if !is_member && let Some(spec) = builtin(name) {
+                    let label = spec
+                        .doc
+                        .split(" - ")
+                        .next()
+                        .unwrap_or(spec.name)
+                        .to_string();
+                    return Some(SignatureHelp {
+                        signatures: vec![SignatureInformation {
+                            label,
+                            documentation: Some(Documentation::String(spec.doc.to_string())),
+                            parameters: None,
+                            active_parameter: None,
+                        }],
+                        active_signature: Some(0),
+                        active_parameter: None,
+                    });
                 }
-                _ => None,
+                let receiver = if is_member {
+                    match &before_cursor[open_index - 3].kind {
+                        TokenKind::Identifier(receiver)
+                            if !visible_local_bindings(&document.ast, position)
+                                .contains(receiver) =>
+                        {
+                            Some(receiver.as_str())
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                (name.clone(), receiver.map(str::to_string), false)
             }
-        } else {
-            None
+            TokenKind::RightBracket => {
+                let bracket_index = open_index.checked_sub(1)?;
+                if bracket_index < 3 {
+                    return None;
+                }
+                let TokenKind::String(member) = &before_cursor[bracket_index - 1].kind else {
+                    return None;
+                };
+                if !matches!(
+                    before_cursor[bracket_index - 2].kind,
+                    TokenKind::LeftBracket
+                ) {
+                    return None;
+                }
+                let TokenKind::Identifier(receiver) = &before_cursor[bracket_index - 3].kind else {
+                    return None;
+                };
+                if bracket_index >= 4
+                    && matches!(
+                        before_cursor[bracket_index - 4].kind,
+                        TokenKind::Dot | TokenKind::Colon
+                    )
+                {
+                    return None;
+                }
+                if visible_local_bindings(&document.ast, position).contains(receiver) {
+                    return None;
+                }
+                (member.clone(), Some(receiver.clone()), true)
+            }
+            _ => return None,
         };
 
-        let params = if let Some(receiver) = qualified_receiver {
-            module_function_params(&document.ast, receiver, name, position, uri, documents)?
+        let params = if let Some(receiver) = qualified_receiver.as_deref() {
+            module_function_params(&document.ast, receiver, &name, position, uri, documents)?
         } else {
             let mut signatures = HashMap::new();
             collect_signatures(&document.ast, &mut signatures);
-            signatures.get(name)?.clone()
+            signatures.get(&name)?.clone()
         };
-        let label = match qualified_receiver {
+        let label = match qualified_receiver.as_deref() {
+            Some(receiver) if indexed => format!("{receiver}[\"{name}\"]({})", params.join(", ")),
             Some(receiver) => format!("{receiver}.{name}({})", params.join(", ")),
             None => format!("{name}({})", params.join(", ")),
         };

@@ -115,7 +115,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### signature_help
 
 - 通过 token 回溯定位光标所在最内层未闭合 `(`，跳过注释/换行并处理嵌套括号，按顶层逗号计算 `active_parameter`。
-- 从 AST 收集函数参数与结构体字段作为签名；内置函数使用 `shared::BUILTINS` 的文档首段作为标签；对 `alias.func(` 或 `alias.Type(` 形式，在文档为 `file://` URI 且别名未被局部绑定遮蔽时读取模块文件（若模块也在打开文档中则优先使用未保存内容）并以 `alias.func(...)` 标签展示模块导出函数或结构体构造器签名参数。
+- 从 AST 收集函数参数与结构体字段作为签名；内置函数使用 `shared::BUILTINS` 的文档首段作为标签；对 `alias.func(`、`alias.Type(` 或 `alias["func"](` 形式，在文档为 `file://` URI 且别名未被局部绑定遮蔽时读取模块文件（若模块也在打开文档中则优先使用未保存内容），分别以 `alias.func(...)` 或 `alias["func"](...)` 标签展示模块导出函数或结构体构造器签名参数；带限定接收者的调用不会误用内置函数签名。
 - `server` 声明 `signature_help_provider`，触发字符为 `(` 与 `,`。
 
 ### code_actions

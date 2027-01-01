@@ -1157,6 +1157,39 @@ fn signature_help_works_for_qualified_module_functions() {
 }
 
 #[test]
+fn signature_help_supports_string_index_module_members() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_sig_index_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.mp"),
+        "fn greet(name, prefix) { return prefix + name }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let help = MpSignatureHelp::new();
+    let content = "import \"lib.mp\" as lib\nlib[\"greet\"](";
+    let result = help
+        .signature_help_with_uri(content, Position::new(1, 13), Some(&uri))
+        .expect("string-index module signature");
+    assert_eq!(result.signatures[0].label, "lib[\"greet\"](name, prefix)");
+    assert_eq!(result.active_parameter, Some(0));
+
+    let with_argument = format!("{content}1, ");
+    let result = help
+        .signature_help_with_uri(&with_argument, Position::new(1, 16), Some(&uri))
+        .expect("string-index module signature with argument");
+    assert_eq!(result.active_parameter, Some(1));
+
+    let shadowed = "import \"lib.mp\" as lib\nfn f(lib) {\n    lib[\"greet\"](";
+    assert!(
+        help.signature_help_with_uri(shadowed, Position::new(2, 17), Some(&uri))
+            .is_none()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn goto_definition_resolves_module_member_access() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_import_member_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
