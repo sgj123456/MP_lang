@@ -1,6 +1,6 @@
 use mp_lang_lsp::{
     code_actions::MpCodeActions, completion::MpCompleter, definition::MpDefinition,
-    diagnostics::MpDiagnostics, inlay_hint::MpInlayHints, rename::MpRename,
+    diagnostics::MpDiagnostics, hover::MpHover, inlay_hint::MpInlayHints, rename::MpRename,
     signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
 use tower_lsp_server::ls_types::{NumberOrString, Position};
@@ -981,4 +981,27 @@ fn completion_definition_rename_and_symbols_support_import_aliases() {
         symbols[0].kind,
         tower_lsp_server::ls_types::SymbolKind::MODULE
     );
+}
+
+#[test]
+fn hover_describes_import_keywords_and_module_aliases() {
+    let content = "import \"lib.mp\" as lib\nlib.value";
+    let hover = MpHover::new();
+    let keyword = hover.hover(content, Position::new(0, 2)).unwrap();
+    let tower_lsp_server::ls_types::HoverContents::Scalar(
+        tower_lsp_server::ls_types::MarkedString::String(text),
+    ) = keyword.contents
+    else {
+        panic!("expected scalar hover");
+    };
+    assert!(text.contains("import"), "{text}");
+
+    let alias = hover.hover(content, Position::new(0, 19)).unwrap();
+    let tower_lsp_server::ls_types::HoverContents::Scalar(
+        tower_lsp_server::ls_types::MarkedString::String(text),
+    ) = alias.contents
+    else {
+        panic!("expected scalar hover");
+    };
+    assert!(text.contains("lib.mp"), "{text}");
 }

@@ -79,6 +79,8 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### hover
 
+- 关键字与字面量显示基础说明；`import ... as alias` 的别名悬停显示模块路径，`let`/`fn`/`struct` 等常规符号显示名称或 builtin 文档。
+
 - 按 token 的 UTF-16 宽度定位光标；显示 builtin 文档、类型、关键字与运算符说明、`.`/`:` 属性访问提示。
 
 ### inlay_hint
