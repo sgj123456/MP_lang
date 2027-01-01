@@ -291,6 +291,10 @@ impl MpCompleter {
         collect_struct_fields(&document.ast, &mut structs);
         let mut bindings: HashMap<String, Vec<String>> = HashMap::new();
         collect_binding_fields(&document.ast, position, &structs, &mut bindings);
+        let visible_locals = visible_local_bindings(&document.ast, position);
+        if visible_locals.contains(receiver) && !bindings.contains_key(receiver) {
+            return Vec::new();
+        }
         if let Some(fields) = bindings.get(receiver) {
             return fields
                 .iter()
@@ -613,6 +617,76 @@ fn infer_field_names(
         ExprKind::FunctionCall { name, .. } => structs.get(name).cloned(),
         ExprKind::Variable(name) => bindings.get(name).cloned(),
         _ => None,
+    }
+}
+
+fn visible_local_bindings(stmts: &[Stmt], position: Position) -> HashSet<String> {
+    let mut names = HashSet::new();
+    collect_visible_in_stmts(stmts, position, &mut names);
+    names
+}
+
+fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut HashSet<String>) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Let {
+                name,
+                name_span,
+                value,
+            } => {
+                collect_visible_in_expr(value, position, names);
+                if defined_before(*name_span, position) {
+                    names.insert(name.clone());
+                }
+            }
+            StmtKind::Function {
+                name,
+                name_span,
+                params,
+                body,
+            } => {
+                if defined_before(*name_span, position) && !defined_before(body.span, position) {
+                    names.insert(name.clone());
+                    names.extend(params.iter().cloned());
+                    collect_visible_in_expr(body, position, names);
+                }
+            }
+            StmtKind::Struct {
+                name, name_span, ..
+            } => {
+                if defined_before(*name_span, position) {
+                    names.insert(name.clone());
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                collect_visible_in_expr(expr, position, names);
+            }
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
+        }
+    }
+}
+
+fn collect_visible_in_expr(expr: &Expr, position: Position, names: &mut HashSet<String>) {
+    match &expr.kind {
+        ExprKind::Block(stmts) => {
+            if !defined_before(expr.span, position) {
+                collect_visible_in_stmts(stmts, position, names);
+            }
+        }
+        ExprKind::Lambda { params, body } => {
+            if defined_before(expr.span, position) && !defined_before(body.span, position) {
+                names.extend(params.iter().cloned());
+                collect_visible_in_expr(body, position, names);
+            }
+        }
+        _ => {
+            for child in expr.children() {
+                collect_visible_in_expr(child, position, names);
+            }
+        }
     }
 }
 

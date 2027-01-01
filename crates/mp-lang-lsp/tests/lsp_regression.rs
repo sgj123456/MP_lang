@@ -1929,3 +1929,39 @@ fn workspace_symbols_scan_disk_files_and_prefer_open_documents() {
     assert_eq!(query[0].name, "fresh");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_export_completion_ignores_shadowed_local_bindings() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_comp_shadow_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let completer = MpCompleter::new();
+
+    let param = "import \"lib.mp\" as lib\nfn f(lib) {\n    lib.\n}\n";
+    let param_items = completer.complete_with_uri(param, Position::new(2, 8), Some(&uri));
+    assert!(param_items.iter().all(|item| item.label != "value"));
+
+    let local = "import \"lib.mp\" as lib\nlet lib = 42\nlib.";
+    let local_items = completer.complete_with_uri(local, Position::new(2, 4), Some(&uri));
+    assert!(local_items.iter().all(|item| item.label != "value"));
+
+    let after_fn = "import \"lib.mp\" as lib\nfn f(lib) { return lib }\nlib.";
+    let items = completer
+        .complete_with_uri(after_fn, Position::new(2, 4), Some(&uri))
+        .iter()
+        .map(|item| item.label.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(items, vec!["value"]);
+
+    let after_lambda = "import \"lib.mp\" as lib\nlet f = fn(lib) { return lib }\nlib.";
+    let items = completer
+        .complete_with_uri(after_lambda, Position::new(2, 4), Some(&uri))
+        .iter()
+        .map(|item| item.label.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(items, vec!["value"]);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
