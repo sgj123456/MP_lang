@@ -244,9 +244,20 @@ fn evaluate_module(
     }
     let env = Rc::new(RefCell::new(Environment::new_root()));
     let previous_dir = ctx.module_base_dir.take();
+    let previous_function_depth = ctx.function_depth;
+    let previous_loop_depth = ctx.loop_depth;
+    let previous_struct_depth = ctx.struct_depth;
     ctx.module_base_dir = canonical.parent().map(Path::to_path_buf);
+    // A module executes as its own program: control-flow statements at module
+    // top level must not observe the importer's function/loop/struct depth.
+    ctx.function_depth = 0;
+    ctx.loop_depth = 0;
+    ctx.struct_depth = 0;
     let result = eval_program(&ast, &env, ctx);
     ctx.module_base_dir = previous_dir;
+    ctx.function_depth = previous_function_depth;
+    ctx.loop_depth = previous_loop_depth;
+    ctx.struct_depth = previous_struct_depth;
     if let Err(error) = result {
         return Err(InterpreterError::InvalidOperation(format!(
             "Error in module '{display_path}': {error}"
@@ -1148,6 +1159,41 @@ mod module_tests {
         let error = load_module("b.mp", &mut ctx).unwrap_err();
         assert!(error.to_string().contains("Error in module"), "{error}");
         assert!(ctx.module_cache.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn module_execution_resets_control_flow_depths() {
+        let dir =
+            std::env::temp_dir().join(format!("mp-lang-module-depths-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("top_return.mp"), "return 1\n").unwrap();
+        std::fs::write(dir.join("top_break.mp"), "break\n").unwrap();
+
+        let mut ctx = EvalContext {
+            module_base_dir: Some(dir.clone()),
+            function_depth: 3,
+            loop_depth: 2,
+            struct_depth: 1,
+            ..Default::default()
+        };
+        let error = load_module("top_return.mp", &mut ctx).unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("Error in module"), "{text}");
+        assert!(
+            text.contains("'return' used outside of a function"),
+            "{text}"
+        );
+        assert_eq!(ctx.function_depth, 3);
+        assert_eq!(ctx.loop_depth, 2);
+        assert_eq!(ctx.struct_depth, 1);
+
+        let error = load_module("top_break.mp", &mut ctx).unwrap_err();
+        let text = error.to_string();
+        assert!(text.contains("'break' used outside of a loop"), "{text}");
+        assert_eq!(ctx.function_depth, 3);
+        assert_eq!(ctx.loop_depth, 2);
+        assert_eq!(ctx.struct_depth, 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
