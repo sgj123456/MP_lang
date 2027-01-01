@@ -3,3 +3,4 @@ tsconfig.json
 package-lock.json
 .vscodeignore
 out/**/*.map
+node_modules/**

@@ -20,4 +20,4 @@
 - `mp` REPL and script runner with `args()`, source-snippet errors with call stacks, `--help`/`--version`, and `--format` with `--inplace`, `--check` and stdin `-` support, plus `--lint` static diagnostics.
 
 ### Editor integration
-- VS Code extension with syntax highlighting, language client wiring and server lifecycle commands; package a VSIX with `npm run package` in `vscode-extension/`.
+- VS Code extension with syntax highlighting, language client wiring and server lifecycle commands; `npm run package` bundles the client with esbuild and produces a self-contained VSIX (~86 KB) in `vscode-extension/`.

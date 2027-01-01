@@ -31,6 +31,8 @@ Package a VSIX into `vscode-extension/mp-lang-lsp-0.1.0.vsix`:
 npm run package
 ```
 
-The `package` script compiles with `tsc` and invokes `npx --yes @vscode/vsce package`
-(requires network access the first time `@vscode/vsce` is fetched). Install the
-result locally with `code --install-extension mp-lang-lsp-0.1.0.vsix`.
+The `package` script runs `tsc`, bundles `out/extension.js` with esbuild
+(including `vscode-languageclient`, excluding `vscode`), and invokes
+`npx --yes @vscode/vsce package` (requires network access the first time
+`@vscode/vsce` is fetched). Install the result locally with
+`code --install-extension mp-lang-lsp-0.1.0.vsix`.

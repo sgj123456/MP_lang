@@ -36,7 +36,7 @@ VS Code 扩展（`vscode-extension/`）构建与打包：
 cd vscode-extension
 npm ci
 npm run compile
-npm run package   # 生成 mp-lang-lsp-0.1.0.vsix（首次会通过 npx 获取 @vscode/vsce）
+npm run package   # 生成 mp-lang-lsp-0.1.0.vsix（esbuild 打包 + vsce，首次会通过 npx 获取 @vscode/vsce）
 ```
 
 ## 2. 新增或修改变量/表达式/语句
