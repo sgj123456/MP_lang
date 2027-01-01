@@ -4,6 +4,7 @@ use std::str::FromStr;
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{is_builtin_function, name_range, parse_document};
+use crate::symbols::MpSymbols;
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
@@ -63,6 +64,39 @@ impl MpDefinition {
             uri,
             range: name_range(best, &target_name),
         }))
+    }
+
+    /// Like `goto_definition`, but falls back to matching top-level/declaration
+    /// symbols in other open documents when the name is not defined locally.
+    pub fn goto_definition_workspace(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<GotoDefinitionResponse> {
+        if let Some(local) = self.goto_definition(content, position, uri) {
+            return Some(local);
+        }
+        let name = self.identifier_at(content, position)?;
+        if is_builtin_function(&name) {
+            return None;
+        }
+        let symbols = MpSymbols::new().workspace_symbols(documents, &name);
+        symbols
+            .into_iter()
+            .find(|symbol| symbol.name == name && symbol.location.uri.as_str() != uri)
+            .map(|symbol| GotoDefinitionResponse::Scalar(symbol.location))
+    }
+
+    pub fn identifier_at(&self, content: &str, position: Position) -> Option<String> {
+        let document = parse_document(content);
+        if !document.lexer_errors.is_empty() {
+            return None;
+        }
+        let line = position.line as usize + 1;
+        let col = position.character as usize + 1;
+        self.find_identifier_at(&document.tokens, line, col)
     }
 
     pub fn references(

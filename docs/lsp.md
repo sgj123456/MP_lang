@@ -71,6 +71,8 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### definition / references
 
+- `goto_definition_workspace` 先在当前文档解析，未命中时按同名在其它打开文档的声明符号中查找，供 `server` 的 `textDocument/definition` 使用。
+
 - 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义。
 - 引用搜索基于 token 的 `Identifier`，范围使用 `name_range`。
 

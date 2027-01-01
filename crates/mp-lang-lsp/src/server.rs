@@ -196,7 +196,9 @@ impl LanguageServer for MpLanguageServer {
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
-        Ok(self.definition.goto_definition(content, position, &uri))
+        Ok(self
+            .definition
+            .goto_definition_workspace(content, position, &uri, &docs))
     }
 
     async fn references(&self, params: ReferenceParams) -> Result<Option<Vec<Location>>> {

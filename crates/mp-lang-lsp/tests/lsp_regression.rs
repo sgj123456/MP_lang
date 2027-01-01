@@ -1,6 +1,7 @@
 use mp_lang_lsp::{
-    completion::MpCompleter, diagnostics::MpDiagnostics, inlay_hint::MpInlayHints,
-    rename::MpRename, signature_help::MpSignatureHelp, symbols::MpSymbols,
+    completion::MpCompleter, definition::MpDefinition, diagnostics::MpDiagnostics,
+    inlay_hint::MpInlayHints, rename::MpRename, signature_help::MpSignatureHelp,
+    symbols::MpSymbols,
 };
 use tower_lsp_server::ls_types::{NumberOrString, Position};
 
@@ -601,4 +602,51 @@ fn completion_offers_argument_hints_for_new_builtins() {
         items.iter().any(|item| item.label == "value, start[, end]"),
         "{items:?}"
     );
+}
+
+#[test]
+fn goto_definition_falls_back_to_other_open_documents() {
+    let definition = MpDefinition::new();
+    let mut documents = std::collections::HashMap::new();
+    documents.insert("file:///a.mp".to_string(), "let shared = 1;".to_string());
+    documents.insert("file:///b.mp".to_string(), "let x = shared;\nx".to_string());
+    let result = definition
+        .goto_definition_workspace(
+            "let x = shared;\nx",
+            Position {
+                line: 0,
+                character: 9,
+            },
+            "file:///b.mp",
+            &documents,
+        )
+        .unwrap();
+    let tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location) = result else {
+        panic!("expected scalar location");
+    };
+    assert_eq!(location.uri.as_str(), "file:///a.mp");
+    assert_eq!(location.range.start.line, 0);
+    assert_eq!(location.range.start.character, 4);
+
+    // A local declaration takes precedence over another document.
+    documents.insert(
+        "file:///b.mp".to_string(),
+        "let shared = 2;\nlet x = shared;\nx".to_string(),
+    );
+    let result = definition
+        .goto_definition_workspace(
+            "let shared = 2;\nlet x = shared;\nx",
+            Position {
+                line: 1,
+                character: 9,
+            },
+            "file:///b.mp",
+            &documents,
+        )
+        .unwrap();
+    let tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location) = result else {
+        panic!("expected scalar location");
+    };
+    assert_eq!(location.uri.as_str(), "file:///b.mp");
+    assert_eq!(location.range.start.line, 0);
 }
