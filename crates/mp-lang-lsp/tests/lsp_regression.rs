@@ -117,3 +117,108 @@ fn struct_missing_required_field_is_error() {
         Some(tower_lsp_server::ls_types::DiagnosticSeverity::ERROR)
     );
 }
+
+fn diagnostic_codes(content: &str) -> Vec<(String, tower_lsp_server::ls_types::DiagnosticSeverity)> {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze(content);
+    items
+        .into_iter()
+        .filter_map(|d| match d.code {
+            Some(NumberOrString::String(code)) => Some((code, d.severity.unwrap())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn nested_functions_are_not_visible_outside_their_block() {
+    let codes = diagnostic_codes("{ fn inner() { 1 } }; inner()");
+    assert!(codes.iter().any(|(code, _)| code == "MP007"), "{codes:?}");
+
+    let valid = diagnostic_codes("{ fn inner(a) { a } inner(1) }");
+    assert!(
+        !valid
+            .iter()
+            .any(|(code, _)| matches!(code.as_str(), "MP004" | "MP005" | "MP007" | "MP008")),
+        "{valid:?}"
+    );
+}
+
+#[test]
+fn nested_functions_require_definition_before_use() {
+    let codes = diagnostic_codes("{ inner(1); fn inner(a) { a } }");
+    assert!(codes.iter().any(|(code, _)| code == "MP007"), "{codes:?}");
+}
+
+#[test]
+fn top_level_functions_are_hoisted_for_static_calls() {
+    let codes = diagnostic_codes("let r = add(1, 2); fn add(a, b) { a + b }");
+    assert!(
+        !codes
+            .iter()
+            .any(|(code, _)| matches!(code.as_str(), "MP005" | "MP007" | "MP008")),
+        "{codes:?}"
+    );
+}
+
+#[test]
+fn top_level_let_cannot_reuse_hoisted_declaration_names() {
+    for source in [
+        "let f = 1; fn f() { 1 }",
+        "fn f() { 1 }; let f = 1",
+        "let S = 1; struct S { x }",
+        "struct S { x }; let S = 1",
+    ] {
+        let codes = diagnostic_codes(source);
+        assert!(
+            codes
+                .iter()
+                .any(|(code, severity)| code == "MP003"
+                    && *severity == tower_lsp_server::ls_types::DiagnosticSeverity::ERROR),
+            "{source}: {codes:?}"
+        );
+    }
+}
+
+#[test]
+fn nested_declarations_may_shadow_outer_functions_and_builtins() {
+    let shadow_fn = diagnostic_codes("fn f() { 1 }; { let f = 2; f }");
+    assert!(
+        !shadow_fn.iter().any(|(code, _)| code == "MP003"),
+        "{shadow_fn:?}"
+    );
+
+    let nested_fn = diagnostic_codes("fn f() { 1 }; fn outer() { fn f() { 2 } f() }");
+    assert!(
+        !nested_fn
+            .iter()
+            .any(|(code, _)| matches!(code.as_str(), "MP004" | "MP005" | "MP007" | "MP008")),
+        "{nested_fn:?}"
+    );
+
+    let shadow_builtin = diagnostic_codes("{ let print = 1; print() }");
+    assert!(
+        shadow_builtin
+            .iter()
+            .any(|(code, _)| code == "MP007"),
+        "{shadow_builtin:?}"
+    );
+}
+
+#[test]
+fn duplicate_parameters_are_reported() {
+    let codes = diagnostic_codes("fn f(a, a) { a }");
+    assert!(codes.iter().any(|(code, _)| code == "MP003"), "{codes:?}");
+
+    let lambda_codes = diagnostic_codes("let f = fn(a, a) a;");
+    assert!(lambda_codes.iter().any(|(code, _)| code == "MP003"), "{lambda_codes:?}");
+}
+
+#[test]
+fn duplicate_top_level_functions_and_structs_are_warned() {
+    let codes = diagnostic_codes("fn f() { 1 }; fn f() { 2 }");
+    assert!(codes.iter().any(|(code, _)| code == "MP004"), "{codes:?}");
+
+    let struct_codes = diagnostic_codes("struct S { x }; struct S { y }");
+    assert!(struct_codes.iter().any(|(code, _)| code == "MP009"), "{struct_codes:?}");
+}

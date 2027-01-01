@@ -3,10 +3,10 @@ use std::str::FromStr;
 
 use tower_lsp_server::{Client, ls_types::*};
 
-use mp_lang::lexer::Span;
 use crate::shared::{
     builtin, infer_type_with_vars, is_builtin_function, parse_document, single_char_range,
 };
+use mp_lang::lexer::Span;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
 #[derive(Debug, Clone)]
@@ -79,17 +79,30 @@ impl MpDiagnostics {
     }
 }
 
+#[derive(Clone)]
 struct FunctionInfo {
     #[allow(dead_code)]
     name_span: Span,
     params: Vec<String>,
 }
 
+#[derive(Clone)]
 struct StructInfo {
     #[allow(dead_code)]
     name_span: Span,
     fields: usize,
     required: usize,
+}
+
+#[derive(Clone)]
+enum CallableInfo {
+    Function(FunctionInfo),
+    Struct(StructInfo),
+}
+
+enum ResolvedBinding<'a> {
+    Variable(&'a VariableType),
+    Callable(&'a CallableInfo),
 }
 
 struct StaticAnalyzer {
@@ -98,8 +111,11 @@ struct StaticAnalyzer {
     /// Scopes used during the declaration pre-pass, for duplicate detection
     /// and type inference of variable initialisers.
     decl_scopes: Vec<HashMap<String, VariableType>>,
-    functions: HashMap<String, FunctionInfo>,
-    structs: HashMap<String, StructInfo>,
+    /// Callable bindings (functions and structs) per check scope. The root
+    /// scope is pre-populated with hoisted top-level declarations.
+    callables: Vec<HashMap<String, CallableInfo>>,
+    /// Callable bindings per declaration-pass scope, used for duplicate checks.
+    decl_callables: Vec<HashMap<String, CallableInfo>>,
     variable_types: Vec<VariableType>,
     loop_depth: usize,
     function_depth: usize,
@@ -110,8 +126,8 @@ impl StaticAnalyzer {
         Self {
             scopes: vec![HashMap::new()],
             decl_scopes: vec![HashMap::new()],
-            functions: HashMap::new(),
-            structs: HashMap::new(),
+            callables: vec![HashMap::new()],
+            decl_callables: vec![HashMap::new()],
             variable_types: Vec::new(),
             loop_depth: 0,
             function_depth: 0,
@@ -120,8 +136,13 @@ impl StaticAnalyzer {
 
     fn analyze(&mut self, ast: &[Stmt]) -> (Vec<Diagnostic>, Vec<VariableType>) {
         let mut diagnostics = Vec::new();
+        // Top-level functions and structs are hoisted by the evaluator.
+        self.collect_hoisted_top_level(ast, &mut diagnostics);
         self.collect_declarations(ast, &mut diagnostics);
+        // Usage checking starts with an empty variable scope, but the root
+        // callable scope already knows all hoisted top-level declarations.
         self.scopes = vec![HashMap::new()];
+        self.callables = vec![self.decl_callables[0].clone()];
         self.check_usages(ast, &mut diagnostics);
         (diagnostics, self.variable_types.clone())
     }
@@ -147,11 +168,13 @@ impl StaticAnalyzer {
 
     fn push_decl_scope(&mut self) {
         self.decl_scopes.push(HashMap::new());
+        self.decl_callables.push(HashMap::new());
     }
 
     fn pop_decl_scope(&mut self) {
         if self.decl_scopes.len() > 1 {
             self.decl_scopes.pop();
+            self.decl_callables.pop();
         }
     }
 
@@ -176,13 +199,116 @@ impl StaticAnalyzer {
         self.variable_types.push(info);
     }
 
-    fn collect_declarations(&mut self, ast: &[Stmt], diagnostics: &mut Vec<Diagnostic>) {
-        for stmt in ast {
-            self.collect_stmt_declarations(stmt, diagnostics);
+    fn current_decl_callables(&self) -> Option<&HashMap<String, CallableInfo>> {
+        self.decl_callables.last()
+    }
+
+    fn add_decl_callable(&mut self, name: &str, info: CallableInfo) {
+        if let Some(scope) = self.decl_callables.last_mut() {
+            scope.insert(name.to_string(), info);
         }
     }
 
-    fn collect_stmt_declarations(&mut self, stmt: &Stmt, diagnostics: &mut Vec<Diagnostic>) {
+    fn add_decl_params(
+        &mut self,
+        params: &[String],
+        name_span: Span,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        for param in params {
+            let duplicated = self
+                .decl_scopes
+                .last()
+                .map(|scope| scope.contains_key(param))
+                .unwrap_or(false);
+            if duplicated {
+                diagnostics.push(self.diagnostic(
+                    name_span,
+                    DiagnosticSeverity::ERROR,
+                    "MP003",
+                    format!("Parameter '{param}' is already defined"),
+                ));
+            }
+            self.add_decl_variable(param, name_span, "unknown".to_string());
+        }
+    }
+
+    /// Register hoisted top-level `fn`/`struct` names before any declaration
+    /// is processed, matching the runtime's `eval_program` hoisting.
+    fn collect_hoisted_top_level(&mut self, ast: &[Stmt], diagnostics: &mut Vec<Diagnostic>) {
+        for stmt in ast {
+            match &stmt.kind {
+                StmtKind::Function {
+                    name,
+                    name_span,
+                    params,
+                    ..
+                } => {
+                    if self.decl_callables[0].contains_key(name)
+                        || is_builtin_function(name)
+                    {
+                        diagnostics.push(self.diagnostic(
+                            stmt.span,
+                            DiagnosticSeverity::WARNING,
+                            "MP004",
+                            format!("Function '{name}' is already defined"),
+                        ));
+                    } else {
+                        self.decl_callables[0].insert(
+                            name.clone(),
+                            CallableInfo::Function(FunctionInfo {
+                                name_span: *name_span,
+                                params: params.clone(),
+                            }),
+                        );
+                    }
+                }
+                StmtKind::Struct {
+                    name,
+                    name_span,
+                    fields,
+                } => {
+                    if self.decl_callables[0].contains_key(name)
+                        || is_builtin_function(name)
+                    {
+                        diagnostics.push(self.diagnostic(
+                            stmt.span,
+                            DiagnosticSeverity::WARNING,
+                            "MP009",
+                            format!("Struct '{name}' is already defined"),
+                        ));
+                    } else {
+                        let required = fields
+                            .iter()
+                            .filter(|(_, default)| default.is_none())
+                            .count();
+                        self.decl_callables[0].insert(
+                            name.clone(),
+                            CallableInfo::Struct(StructInfo {
+                                name_span: *name_span,
+                                fields: fields.len(),
+                                required,
+                            }),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn collect_declarations(&mut self, ast: &[Stmt], diagnostics: &mut Vec<Diagnostic>) {
+        for stmt in ast {
+            self.collect_stmt_declarations(stmt, diagnostics, true);
+        }
+    }
+
+    fn collect_stmt_declarations(
+        &mut self,
+        stmt: &Stmt,
+        diagnostics: &mut Vec<Diagnostic>,
+        top_level: bool,
+    ) {
         match &stmt.kind {
             StmtKind::Let {
                 name,
@@ -193,7 +319,12 @@ impl StaticAnalyzer {
                     .decl_scopes
                     .last()
                     .map(|s| s.contains_key(name))
-                    .unwrap_or(false);
+                    .unwrap_or(false)
+                    || self
+                        .current_decl_callables()
+                        .map(|s| s.contains_key(name))
+                        .unwrap_or(false)
+                    || (self.decl_scopes.len() == 1 && is_builtin_function(name));
                 if duplicated {
                     diagnostics.push(self.diagnostic(
                         *name_span,
@@ -202,8 +333,7 @@ impl StaticAnalyzer {
                         format!("Variable '{name}' is already defined"),
                     ));
                 }
-                let var_type =
-                    infer_type_with_vars(value, &|n| self.decl_get_type(n));
+                let var_type = infer_type_with_vars(value, &|n| self.decl_get_type(n));
                 self.add_decl_variable(name, *name_span, var_type);
                 self.collect_expr_declarations(value, diagnostics);
             }
@@ -213,25 +343,35 @@ impl StaticAnalyzer {
                 params,
                 body,
             } => {
-                if self.functions.contains_key(name) {
-                    diagnostics.push(self.diagnostic(
-                        stmt.span,
-                        DiagnosticSeverity::WARNING,
-                        "MP004",
-                        format!("Function '{name}' is already defined"),
-                    ));
+                if !top_level {
+                    let duplicated = self
+                        .current_decl_callables()
+                        .map(|s| s.contains_key(name))
+                        .unwrap_or(false)
+                        || self
+                            .decl_scopes
+                            .last()
+                            .map(|s| s.contains_key(name))
+                            .unwrap_or(false)
+                        || (self.decl_scopes.len() == 1 && is_builtin_function(name));
+                    if duplicated {
+                        diagnostics.push(self.diagnostic(
+                            stmt.span,
+                            DiagnosticSeverity::WARNING,
+                            "MP004",
+                            format!("Function '{name}' is already defined"),
+                        ));
+                    }
+                    self.add_decl_callable(
+                        name,
+                        CallableInfo::Function(FunctionInfo {
+                            name_span: *name_span,
+                            params: params.clone(),
+                        }),
+                    );
                 }
-                self.functions.insert(
-                    name.clone(),
-                    FunctionInfo {
-                        name_span: *name_span,
-                        params: params.clone(),
-                    },
-                );
                 self.push_decl_scope();
-                for param in params {
-                    self.add_decl_variable(param, *name_span, "unknown".to_string());
-                }
+                self.add_decl_params(params, *name_span, diagnostics);
                 self.collect_expr_declarations(body, diagnostics);
                 self.pop_decl_scope();
             }
@@ -240,26 +380,38 @@ impl StaticAnalyzer {
                 name_span,
                 fields,
             } => {
-                if self.structs.contains_key(name) {
-                    diagnostics.push(self.diagnostic(
-                        stmt.span,
-                        DiagnosticSeverity::WARNING,
-                        "MP009",
-                        format!("Struct '{name}' is already defined"),
-                    ));
+                if !top_level {
+                    let duplicated = self
+                        .current_decl_callables()
+                        .map(|s| s.contains_key(name))
+                        .unwrap_or(false)
+                        || self
+                            .decl_scopes
+                            .last()
+                            .map(|s| s.contains_key(name))
+                            .unwrap_or(false)
+                        || (self.decl_scopes.len() == 1 && is_builtin_function(name));
+                    if duplicated {
+                        diagnostics.push(self.diagnostic(
+                            stmt.span,
+                            DiagnosticSeverity::WARNING,
+                            "MP009",
+                            format!("Struct '{name}' is already defined"),
+                        ));
+                    }
+                    let required = fields
+                        .iter()
+                        .filter(|(_, default)| default.is_none())
+                        .count();
+                    self.add_decl_callable(
+                        name,
+                        CallableInfo::Struct(StructInfo {
+                            name_span: *name_span,
+                            fields: fields.len(),
+                            required,
+                        }),
+                    );
                 }
-                let required = fields
-                    .iter()
-                    .filter(|(_, default)| default.is_none())
-                    .count();
-                self.structs.insert(
-                    name.clone(),
-                    StructInfo {
-                        name_span: *name_span,
-                        fields: fields.len(),
-                        required,
-                    },
-                );
                 for (_, default) in fields {
                     if let Some(expr) = default {
                         self.collect_expr_declarations(expr, diagnostics);
@@ -302,15 +454,13 @@ impl StaticAnalyzer {
             ExprKind::Block(stmts) => {
                 self.push_decl_scope();
                 for stmt in stmts {
-                    self.collect_stmt_declarations(stmt, diagnostics);
+                    self.collect_stmt_declarations(stmt, diagnostics, false);
                 }
                 self.pop_decl_scope();
             }
             ExprKind::Lambda { params, body } => {
                 self.push_decl_scope();
-                for param in params {
-                    self.add_decl_variable(param, expr.span, "unknown".to_string());
-                }
+                self.add_decl_params(params, expr.span, diagnostics);
                 self.collect_expr_declarations(body, diagnostics);
                 self.pop_decl_scope();
             }
@@ -324,14 +474,27 @@ impl StaticAnalyzer {
 
     // ---------- usage checking pass ----------
 
-    fn contains_variable(&self, name: &str) -> bool {
-        self.scopes.iter().rev().any(|scope| scope.contains_key(name))
-    }
-
     fn current_type(&self, name: &str) -> Option<String> {
-        for scope in self.scopes.iter().rev() {
+        for (index, scope) in self.scopes.iter().enumerate().rev() {
             if let Some(info) = scope.get(name) {
                 return Some(info.var_type.clone());
+            }
+            if let Some(scope) = self.callables.get(index)
+                && let Some(CallableInfo::Function(_)) = scope.get(name)
+            {
+                return Some("function".to_string());
+            }
+        }
+        None
+    }
+
+    fn resolve_binding(&self, name: &str) -> Option<ResolvedBinding<'_>> {
+        for (index, scope) in self.scopes.iter().enumerate().rev() {
+            if let Some(info) = scope.get(name) {
+                return Some(ResolvedBinding::Variable(info));
+            }
+            if let Some(callable) = self.callables.get(index).and_then(|s| s.get(name)) {
+                return Some(ResolvedBinding::Callable(callable));
             }
         }
         None
@@ -352,11 +515,19 @@ impl StaticAnalyzer {
 
     fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
+        self.callables.push(HashMap::new());
     }
 
     fn pop_scope(&mut self) {
         if self.scopes.len() > 1 {
             self.scopes.pop();
+            self.callables.pop();
+        }
+    }
+
+    fn add_usage_callable(&mut self, name: &str, info: CallableInfo) {
+        if let Some(scope) = self.callables.last_mut() {
+            scope.insert(name.to_string(), info);
         }
     }
 
@@ -377,7 +548,24 @@ impl StaticAnalyzer {
                 let var_type = infer_type_with_vars(value, &|n| self.current_type(n));
                 self.add_usage_variable(name, *name_span, var_type);
             }
-            StmtKind::Function { params, body, .. } => {
+            StmtKind::Function {
+                name,
+                name_span,
+                params,
+                body,
+            } => {
+                // Top-level declarations were hoisted into the root callable
+                // scope. Nested declarations become visible only after their
+                // statement is reached in the current scope.
+                if self.scopes.len() > 1 {
+                    self.add_usage_callable(
+                        name,
+                        CallableInfo::Function(FunctionInfo {
+                            name_span: *name_span,
+                            params: params.clone(),
+                        }),
+                    );
+                }
                 self.push_scope();
                 for param in params {
                     self.add_usage_variable(param, stmt.span, "unknown".to_string());
@@ -390,7 +578,25 @@ impl StaticAnalyzer {
                 self.function_depth -= 1;
                 self.pop_scope();
             }
-            StmtKind::Struct { fields, .. } => {
+            StmtKind::Struct {
+                name,
+                name_span,
+                fields,
+            } => {
+                if self.scopes.len() > 1 {
+                    let required = fields
+                        .iter()
+                        .filter(|(_, default)| default.is_none())
+                        .count();
+                    self.add_usage_callable(
+                        name,
+                        CallableInfo::Struct(StructInfo {
+                            name_span: *name_span,
+                            fields: fields.len(),
+                            required,
+                        }),
+                    );
+                }
                 for (_, default) in fields {
                     if let Some(expr) = default {
                         self.check_expr(expr, diagnostics);
@@ -436,22 +642,77 @@ impl StaticAnalyzer {
         }
     }
 
-    fn check_expr(&mut self, expr: &Expr, diagnostics: &mut Vec<Diagnostic>) {
-        match &expr.kind {
-            ExprKind::Variable(name) => {
-                if !self.contains_variable(name)
-                    && !self.functions.contains_key(name)
-                    && !is_builtin_function(name)
+    fn check_call_arity(
+        &self,
+        expr: &Expr,
+        name: &str,
+        args: &[Expr],
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        match self.resolve_binding(name) {
+            Some(ResolvedBinding::Variable(info)) => {
+                let var_type = &info.var_type;
+                if var_type != "unknown"
+                    && var_type != "function"
+                    && !var_type.starts_with("fn(")
                 {
                     diagnostics.push(self.diagnostic(
                         expr.span,
                         DiagnosticSeverity::ERROR,
-                        "MP005",
-                        format!("Undefined variable or function: '{name}'"),
+                        "MP007",
+                        format!("Variable '{name}' of type '{var_type}' is not callable"),
                     ));
                 }
             }
-            ExprKind::FunctionCall { name, args } => {
+            Some(ResolvedBinding::Callable(CallableInfo::Function(info))) => {
+                if args.len() != info.params.len() {
+                    let severity = if args.len() < info.params.len() {
+                        DiagnosticSeverity::ERROR
+                    } else {
+                        DiagnosticSeverity::WARNING
+                    };
+                    let expected = info.params.len();
+                    diagnostics.push(self.diagnostic(
+                        expr.span,
+                        severity,
+                        "MP008",
+                        format!(
+                            "Function '{}' expects {} argument(s), got {}",
+                            name,
+                            expected,
+                            args.len()
+                        ),
+                    ));
+                }
+            }
+            Some(ResolvedBinding::Callable(CallableInfo::Struct(info))) => {
+                if args.len() > info.fields {
+                    diagnostics.push(self.diagnostic(
+                        expr.span,
+                        DiagnosticSeverity::ERROR,
+                        "MP006",
+                        format!(
+                            "Struct '{}' expects at most {} argument(s), got {}",
+                            name,
+                            info.fields,
+                            args.len()
+                        ),
+                    ));
+                } else if args.len() < info.required {
+                    diagnostics.push(self.diagnostic(
+                        expr.span,
+                        DiagnosticSeverity::ERROR,
+                        "MP014",
+                        format!(
+                            "Struct '{}' expects at least {} argument(s), got {}",
+                            name,
+                            info.required,
+                            args.len()
+                        ),
+                    ));
+                }
+            }
+            None => {
                 if let Some(spec) = builtin(name) {
                     if args.len() < spec.min_args || args.len() > spec.max_args {
                         let severity = if args.len() < spec.min_args {
@@ -478,65 +739,6 @@ impl StaticAnalyzer {
                             ),
                         ));
                     }
-                } else if let Some(info) = self.functions.get(name) {
-                    if args.len() != info.params.len() {
-                        let severity = if args.len() < info.params.len() {
-                            DiagnosticSeverity::ERROR
-                        } else {
-                            DiagnosticSeverity::WARNING
-                        };
-                        let expected = info.params.len();
-                        diagnostics.push(self.diagnostic(
-                            expr.span,
-                            severity,
-                            "MP008",
-                            format!(
-                                "Function '{}' expects {} argument(s), got {}",
-                                name,
-                                expected,
-                                args.len()
-                            ),
-                        ));
-                    }
-                } else if let Some(info) = self.structs.get(name) {
-                    if args.len() > info.fields {
-                        diagnostics.push(self.diagnostic(
-                            expr.span,
-                            DiagnosticSeverity::ERROR,
-                            "MP006",
-                            format!(
-                                "Struct '{}' expects at most {} argument(s), got {}",
-                                name,
-                                info.fields,
-                                args.len()
-                            ),
-                        ));
-                    } else if args.len() < info.required {
-                        diagnostics.push(self.diagnostic(
-                            expr.span,
-                            DiagnosticSeverity::ERROR,
-                            "MP014",
-                            format!(
-                                "Struct '{}' expects at least {} argument(s), got {}",
-                                name,
-                                info.required,
-                                args.len()
-                            ),
-                        ));
-                    }
-                } else if self.contains_variable(name) {
-                    if let Some(var_type) = self.current_type(name)
-                        && var_type != "unknown"
-                        && var_type != "function"
-                        && !var_type.starts_with("fn(")
-                    {
-                        diagnostics.push(self.diagnostic(
-                            expr.span,
-                            DiagnosticSeverity::ERROR,
-                            "MP007",
-                            format!("Variable '{name}' of type '{var_type}' is not callable"),
-                        ));
-                    }
                 } else {
                     diagnostics.push(self.diagnostic(
                         expr.span,
@@ -545,7 +747,32 @@ impl StaticAnalyzer {
                         format!("Undefined function: '{name}'"),
                     ));
                 }
+            }
+        }
+    }
 
+    fn check_expr(&mut self, expr: &Expr, diagnostics: &mut Vec<Diagnostic>) {
+        match &expr.kind {
+            ExprKind::Variable(name) => {
+                let defined = match self.resolve_binding(name) {
+                    Some(ResolvedBinding::Variable(_)) => true,
+                    Some(ResolvedBinding::Callable(CallableInfo::Function(_))) => true,
+                    // Struct names are constructors, not first-class values yet;
+                    // referencing one without a call is undefined at runtime.
+                    Some(ResolvedBinding::Callable(CallableInfo::Struct(_))) => false,
+                    None => is_builtin_function(name),
+                };
+                if !defined {
+                    diagnostics.push(self.diagnostic(
+                        expr.span,
+                        DiagnosticSeverity::ERROR,
+                        "MP005",
+                        format!("Undefined variable or function: '{name}'"),
+                    ));
+                }
+            }
+            ExprKind::FunctionCall { name, args } => {
+                self.check_call_arity(expr, name, args, diagnostics);
                 for arg in args {
                     self.check_expr(arg, diagnostics);
                 }

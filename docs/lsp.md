@@ -32,6 +32,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 - `MpDiagnostics::analyze_with_ast(content)` 使用缓存解析，一次遍历收集声明、一次遍历检查使用，返回诊断、变量类型列表与 AST。
 - 声明预扫描 `decl_scopes` 用于重复定义与初始化表达式类型推断；检查阶段 `scopes` 用于变量使用与类型。
+- 函数/结构体绑定同样按作用域管理（`decl_callables`/`callables`）：顶层声明预先提升到根作用域，嵌套声明仅在所在块内、且在其定义语句之后可见；同作用域内与变量重名或重复参数会报告诊断，嵌套声明允许遮蔽外层函数/内置函数。
 - 函数/Lambda 检查时推入参数作用域、递增 `function_depth`、重置 `loop_depth`，保证 `return/break/continue` 合法性一致。
 - 调用检查：
   - builtin 参数个数来自 `shared::BUILTINS`；
