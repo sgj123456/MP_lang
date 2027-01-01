@@ -89,10 +89,16 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - 提取顶层函数、变量、结构体 `DocumentSymbol`，范围基于 `name_range`；变量根据表达式推断 FUNCTION/ARRAY/OBJECT 等类型；Lambda/Call 识别为函数类型。
 - `workspace_symbols` 汇总所有打开文档的符号为 `SymbolInformation`，支持大小写不敏感的子串查询，按名称与 URI 排序。
 
+### rename
+
+- `rename`/`prepare_rename` 基于 AST 做词法作用域解析：顶层 `fn`/`struct` 预先提升，`let`、函数参数、块与 Lambda 作用域内的遮蔽互不串联。
+- 只重命名可解析的变量/函数/结构体绑定及其引用；内置函数、对象/结构体字段名和属性名不会被改写；Lambda 参数目前仅作为遮蔽绑定，不可重命名。
+- 校验新名称必须为合法单个标识符，返回基于 UTF-16 `name_range` 的 `WorkspaceEdit`；解析存在错误时拒绝重命名。
+
 ### server
 
 - `did_change` 取最后一份内容变更，`did_close` 清理诊断并解析 URI；格式化请求调用独立的 `mp_lang_formatter::format_code`。
-- 实现 `workspace/symbol`（trait 方法名 `symbol`）跨所有打开的文档搜索符号。
+- 实现 `workspace/symbol`（trait 方法名 `symbol`）跨所有打开的文档搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
 
 ## 5. 与核心库的一致性清单
 

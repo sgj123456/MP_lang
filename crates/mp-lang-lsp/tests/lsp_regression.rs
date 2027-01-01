@@ -1,6 +1,6 @@
 use mp_lang_lsp::{
     completion::MpCompleter, diagnostics::MpDiagnostics, inlay_hint::MpInlayHints,
-    symbols::MpSymbols,
+    rename::MpRename, symbols::MpSymbols,
 };
 use tower_lsp_server::ls_types::{NumberOrString, Position};
 
@@ -348,4 +348,151 @@ fn workspace_symbols_search_across_open_documents() {
     let names: Vec<&str> = filtered.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, vec!["help_more", "helper"]);
     assert_eq!(filtered[0].location.uri.as_str(), "file:///b.mp");
+}
+
+fn edit_ranges(edit: &tower_lsp_server::ls_types::WorkspaceEdit) -> Vec<(u32, u32)> {
+    edit.changes
+        .as_ref()
+        .unwrap()
+        .values()
+        .flatten()
+        .map(|e| (e.range.start.line, e.range.start.character))
+        .collect()
+}
+
+fn rename_at(content: &str, line: u32, character: u32, new_name: &str) -> Option<Vec<(u32, u32)>> {
+    let rename = MpRename::new();
+    let edit = rename.rename(
+        content,
+        Position { line, character },
+        new_name,
+        "file:///test.mp",
+    )?;
+    assert!(
+        edit.changes
+            .as_ref()
+            .unwrap()
+            .values()
+            .flatten()
+            .all(|e| e.new_text == new_name)
+    );
+    Some(edit_ranges(&edit))
+}
+
+#[test]
+fn rename_updates_declaration_and_references() {
+    let source = "let x = 1;\nprint(x);\nx = x + 1;";
+    let edits = rename_at(source, 0, 4, "count").unwrap();
+    assert_eq!(edits, vec![(0, 4), (1, 6), (2, 0), (2, 4)]);
+    assert!(rename_at(source, 0, 4, "not valid").is_none());
+    assert!(rename_at(source, 0, 4, "let").is_none());
+}
+
+#[test]
+fn rename_respects_block_and_lambda_scopes() {
+    let alias = MpRename::new();
+    let source = "let x = 1; { let x = 2; print(x); }; print(x);";
+    let edit = alias
+        .rename(
+            source,
+            Position {
+                line: 0,
+                character: 4,
+            },
+            "outer",
+            "file:///test.mp",
+        )
+        .unwrap();
+    assert_eq!(edit_ranges(&edit), vec![(0, 4), (0, 43)]);
+    let edit = alias
+        .rename(
+            source,
+            Position {
+                line: 0,
+                character: 17,
+            },
+            "inner",
+            "file:///test.mp",
+        )
+        .unwrap();
+    assert_eq!(edit_ranges(&edit), vec![(0, 17), (0, 30)]);
+
+    let lambda_source = "let x = 1; let f = fn(x) x; print(x);";
+    let edits = rename_at(lambda_source, 0, 4, "y").unwrap();
+    assert_eq!(edits, vec![(0, 4), (0, 34)]);
+}
+
+#[test]
+fn rename_handles_functions_parameters_and_ignores_fields() {
+    let source = "fn add(a, b) { return a + b }; let r = add(1, 2);";
+    assert_eq!(
+        rename_at(source, 0, 3, "sum").unwrap(),
+        vec![(0, 3), (0, 39)]
+    );
+    assert_eq!(
+        rename_at(source, 0, 7, "left").unwrap(),
+        vec![(0, 7), (0, 22)]
+    );
+    assert_eq!(
+        rename_at(source, 0, 10, "right").unwrap(),
+        vec![(0, 10), (0, 26)]
+    );
+    assert_eq!(
+        rename_at(
+            "struct S { x }; let s = S(1); let x = s.x; print(x);",
+            0,
+            34,
+            "y"
+        )
+        .unwrap(),
+        vec![(0, 34), (0, 49)]
+    );
+    assert!(rename_at("print(1)", 0, 0, "log").is_none());
+    assert!(rename_at("struct S { x }; let s = S(1); let y = s.x;", 0, 40, "z").is_none());
+    assert!(rename_at("struct S { x }; let s = S(1);", 0, 11, "z").is_none());
+}
+
+#[test]
+fn prepare_rename_returns_range_for_bindings_only() {
+    let rename = MpRename::new();
+    let source = "let x = 1; print(x);";
+    let prepared = rename
+        .prepare_rename(
+            source,
+            Position {
+                line: 0,
+                character: 4,
+            },
+            "file:///test.mp",
+        )
+        .unwrap();
+    let tower_lsp_server::ls_types::PrepareRenameResponse::Range(range) = prepared else {
+        panic!("expected range response: {prepared:?}");
+    };
+    assert_eq!(
+        range.start,
+        Position {
+            line: 0,
+            character: 4
+        }
+    );
+    assert_eq!(
+        range.end,
+        Position {
+            line: 0,
+            character: 5
+        }
+    );
+    assert!(
+        rename
+            .prepare_rename(
+                "print(1)",
+                Position {
+                    line: 0,
+                    character: 1
+                },
+                "file:///test.mp",
+            )
+            .is_none()
+    );
 }

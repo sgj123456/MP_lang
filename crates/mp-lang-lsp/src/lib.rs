@@ -3,6 +3,7 @@ pub mod definition;
 pub mod diagnostics;
 pub mod hover;
 pub mod inlay_hint;
+pub mod rename;
 mod server;
 pub mod shared;
 pub mod symbols;

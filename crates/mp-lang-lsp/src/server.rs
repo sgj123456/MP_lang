@@ -10,6 +10,7 @@ use crate::definition::MpDefinition;
 use crate::diagnostics::MpDiagnostics;
 use crate::hover::MpHover;
 use crate::inlay_hint::MpInlayHints;
+use crate::rename::MpRename;
 use crate::symbols::MpSymbols;
 use mp_lang_formatter::format_code;
 
@@ -23,6 +24,7 @@ pub struct MpLanguageServer {
     inlay_hints: MpInlayHints,
     symbols: MpSymbols,
     definition: MpDefinition,
+    rename: MpRename,
 }
 
 impl MpLanguageServer {
@@ -36,6 +38,7 @@ impl MpLanguageServer {
             inlay_hints: MpInlayHints::new(),
             symbols: MpSymbols::new(),
             definition: MpDefinition::new(),
+            rename: MpRename::new(),
         }
     }
 }
@@ -64,6 +67,10 @@ impl LanguageServer for MpLanguageServer {
                 references_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 document_formatting_provider: Some(OneOf::Left(true)),
+                rename_provider: Some(OneOf::Right(RenameOptions {
+                    prepare_provider: Some(true),
+                    work_done_progress_options: Default::default(),
+                })),
                 ..Default::default()
             },
             ..Default::default()
@@ -192,6 +199,27 @@ impl LanguageServer for MpLanguageServer {
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
         Ok(self.definition.references(content, position, &uri))
+    }
+
+    async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
+        let uri = params.text_document_position.text_document.uri.to_string();
+        let position = params.text_document_position.position;
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(self
+            .rename
+            .rename(content, position, &params.new_name, &uri))
+    }
+
+    async fn prepare_rename(
+        &self,
+        params: TextDocumentPositionParams,
+    ) -> Result<Option<PrepareRenameResponse>> {
+        let uri = params.text_document.uri.to_string();
+        let position = params.position;
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(self.rename.prepare_rename(content, position, &uri))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
