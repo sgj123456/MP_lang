@@ -4,7 +4,7 @@ use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
     BUILTINS, builtin, document_directory, find_import_path_for_alias, infer_type_with_vars,
-    parse_document, resolve_import_path, utf16_column_to_char_index,
+    parse_document, resolve_import_path, utf16_column_to_char_index, visible_local_bindings,
 };
 use mp_lang::lexer::TokenKind;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -617,76 +617,6 @@ fn infer_field_names(
         ExprKind::FunctionCall { name, .. } => structs.get(name).cloned(),
         ExprKind::Variable(name) => bindings.get(name).cloned(),
         _ => None,
-    }
-}
-
-fn visible_local_bindings(stmts: &[Stmt], position: Position) -> HashSet<String> {
-    let mut names = HashSet::new();
-    collect_visible_in_stmts(stmts, position, &mut names);
-    names
-}
-
-fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut HashSet<String>) {
-    for stmt in stmts {
-        match &stmt.kind {
-            StmtKind::Let {
-                name,
-                name_span,
-                value,
-            } => {
-                collect_visible_in_expr(value, position, names);
-                if defined_before(*name_span, position) {
-                    names.insert(name.clone());
-                }
-            }
-            StmtKind::Function {
-                name,
-                name_span,
-                params,
-                body,
-            } => {
-                if defined_before(*name_span, position) && !defined_before(body.span, position) {
-                    names.insert(name.clone());
-                    names.extend(params.iter().cloned());
-                    collect_visible_in_expr(body, position, names);
-                }
-            }
-            StmtKind::Struct {
-                name, name_span, ..
-            } => {
-                if defined_before(*name_span, position) {
-                    names.insert(name.clone());
-                }
-            }
-            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                collect_visible_in_expr(expr, position, names);
-            }
-            StmtKind::Import { .. }
-            | StmtKind::Break
-            | StmtKind::Continue
-            | StmtKind::Return(None) => {}
-        }
-    }
-}
-
-fn collect_visible_in_expr(expr: &Expr, position: Position, names: &mut HashSet<String>) {
-    match &expr.kind {
-        ExprKind::Block(stmts) => {
-            if !defined_before(expr.span, position) {
-                collect_visible_in_stmts(stmts, position, names);
-            }
-        }
-        ExprKind::Lambda { params, body } => {
-            if defined_before(expr.span, position) && !defined_before(body.span, position) {
-                names.extend(params.iter().cloned());
-                collect_visible_in_expr(body, position, names);
-            }
-        }
-        _ => {
-            for child in expr.children() {
-                collect_visible_in_expr(child, position, names);
-            }
-        }
     }
 }
 

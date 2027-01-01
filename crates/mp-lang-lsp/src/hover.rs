@@ -1,5 +1,8 @@
 use crate::modules::module_member_at;
-use crate::shared::{builtin, find_import_path_for_alias, parse_document, resolve_import_path};
+use crate::shared::{
+    builtin, find_import_path_for_alias, parse_document, resolve_import_path,
+    visible_local_bindings,
+};
 use mp_lang::{
     lexer::TokenKind,
     parser::{Expr, ExprKind, Stmt, StmtKind},
@@ -63,17 +66,24 @@ impl MpHover {
         let token = &tokens[index];
         let text = match &token.kind {
             TokenKind::Identifier(name) => {
+                let token_position = Position::new(
+                    token.span.line.saturating_sub(1) as u32,
+                    token.span.column.saturating_sub(1) as u32,
+                );
+                let shadowed = visible_local_bindings(ast, token_position).contains(name);
                 if let Some(spec) = builtin(name) {
                     format!("**{}**\n\n{}", name, spec.doc)
-                } else if let Some(path) =
-                    import_path_for_alias(ast, token.span.line, token.span.column)
-                        .or_else(|| find_import_path_for_alias(ast, name))
+                } else if !shadowed
+                    && let Some(path) =
+                        import_path_for_alias(ast, token.span.line, token.span.column)
+                            .or_else(|| find_import_path_for_alias(ast, name))
                 {
                     format!("**{name}** - Module imported from `{path}`")
                 } else if let Some(receiver) =
                     module_member_at(tokens, token.span.line, token.span.column)
                         .filter(|(_, member)| member == name)
                         .map(|(receiver, _)| receiver)
+                    && !visible_local_bindings(ast, token_position).contains(&receiver)
                     && let Some(import_path) = find_import_path_for_alias(ast, &receiver)
                     && let Some(uri) = uri
                     && resolve_import_path(&import_path, uri).is_some()

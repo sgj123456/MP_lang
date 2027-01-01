@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -524,6 +524,87 @@ pub fn resolve_import_path(path: &str, uri: &str) -> Option<PathBuf> {
     };
     let canonical = candidate.canonicalize().ok()?;
     canonical.is_file().then_some(canonical)
+}
+
+fn defined_before(span: Span, position: Position) -> bool {
+    let def_line = span.line;
+    let cursor_line = position.line as usize + 1;
+    if def_line != cursor_line {
+        return def_line < cursor_line;
+    }
+    span.column.saturating_sub(1) <= position.character as usize
+}
+
+/// Local `let`, function, struct, parameter and Lambda bindings visible at
+/// `position` (excluding `import` aliases and module alias bindings).
+pub fn visible_local_bindings(stmts: &[Stmt], position: Position) -> HashSet<String> {
+    let mut names = HashSet::new();
+    collect_visible_in_stmts(stmts, position, &mut names);
+    names
+}
+
+fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut HashSet<String>) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Let {
+                name,
+                name_span,
+                value,
+            } => {
+                collect_visible_in_expr(value, position, names);
+                if defined_before(*name_span, position) {
+                    names.insert(name.clone());
+                }
+            }
+            StmtKind::Function {
+                name,
+                name_span,
+                params,
+                body,
+            } => {
+                if defined_before(*name_span, position) && !defined_before(body.span, position) {
+                    names.insert(name.clone());
+                    names.extend(params.iter().cloned());
+                    collect_visible_in_expr(body, position, names);
+                }
+            }
+            StmtKind::Struct {
+                name, name_span, ..
+            } => {
+                if defined_before(*name_span, position) {
+                    names.insert(name.clone());
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                collect_visible_in_expr(expr, position, names);
+            }
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
+        }
+    }
+}
+
+fn collect_visible_in_expr(expr: &Expr, position: Position, names: &mut HashSet<String>) {
+    match &expr.kind {
+        ExprKind::Block(stmts) => {
+            if !defined_before(expr.span, position) {
+                collect_visible_in_stmts(stmts, position, names);
+            }
+        }
+        ExprKind::Lambda { params, body } => {
+            if defined_before(expr.span, position) && !defined_before(body.span, position) {
+                names.extend(params.iter().cloned());
+                collect_visible_in_expr(body, position, names);
+            }
+        }
+        _ => {
+            for child in expr.children() {
+                collect_visible_in_expr(child, position, names);
+            }
+        }
+    }
 }
 
 /// Find the import path string bound to `alias` anywhere in `ast`.
