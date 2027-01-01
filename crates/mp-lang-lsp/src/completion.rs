@@ -1,0 +1,349 @@
+use std::collections::HashMap;
+
+use tower_lsp_server::ls_types::*;
+
+use mp_lang::lexer::TokenKind;
+use crate::shared::{
+    BUILTINS, builtin, infer_type_with_vars, parse_document, utf16_column_to_char_index,
+};
+use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
+
+#[derive(Debug)]
+pub struct MpCompleter {
+    keywords: Vec<&'static str>,
+}
+
+impl Default for MpCompleter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MpCompleter {
+    pub fn new() -> Self {
+        Self {
+            keywords: vec![
+                "let", "fn", "if", "else", "while", "return", "break", "continue", "true", "false",
+                "nil", "struct",
+            ],
+        }
+    }
+
+    pub fn complete(&self, content: &str, position: Position) -> Vec<CompletionItem> {
+        let mut items = Vec::new();
+        let lines: Vec<&str> = content.lines().collect();
+
+        if content.is_empty() {
+            items.extend(self.get_keyword_completions());
+            items.extend(self.get_builtin_function_completions());
+            return items;
+        }
+
+        if position.line as usize >= lines.len() {
+            return items;
+        }
+
+        let current_line = lines[position.line as usize];
+        let char_index = utf16_column_to_char_index(current_line, position.character);
+
+        if char_index == 0 || current_line.is_empty() {
+            items.extend(self.get_keyword_completions());
+            items.extend(self.get_builtin_function_completions());
+            items.extend(self.get_variable_completions(content, position));
+            return items;
+        }
+
+        // Work with character indices; slicing UTF-8 strings by byte offsets
+        // panics on non-ASCII source such as Chinese identifiers/comments.
+        let before_cursor: String = current_line.chars().take(char_index).collect();
+
+        let document = parse_document(content);
+        if let Some(func_name) = self.find_enclosing_call(&document.tokens, position) {
+            items.extend(self.get_function_argument_completions(&func_name));
+        }
+
+        let word_start = before_cursor
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !c.is_alphanumeric() && *c != '_' && *c != ':' && *c != '.')
+            .map(|(i, c)| i + c.len_utf8())
+            .unwrap_or(0);
+
+        let current_word = &before_cursor[word_start..];
+
+        if current_word.is_empty() || current_word.ends_with(':') || current_word.ends_with('.') {
+            items.extend(self.get_keyword_completions());
+            items.extend(self.get_builtin_function_completions());
+            items.extend(self.get_variable_completions(content, position));
+        } else {
+            let current_word_lower = current_word.to_lowercase();
+
+            for keyword in &self.keywords {
+                if keyword.to_lowercase().starts_with(&current_word_lower) {
+                    items.push(CompletionItem {
+                        label: keyword.to_string(),
+                        kind: Some(CompletionItemKind::KEYWORD),
+                        detail: Some("Keyword".to_string()),
+                        ..Default::default()
+                    });
+                }
+            }
+
+            for spec in BUILTINS {
+                if spec.name.starts_with(&current_word_lower) || spec.name.to_lowercase().starts_with(&current_word_lower) {
+                    items.push(CompletionItem {
+                        label: spec.name.to_string(),
+                        kind: Some(CompletionItemKind::FUNCTION),
+                        detail: Some("Built-in function".to_string()),
+                        documentation: Some(Documentation::String(spec.doc.to_string())),
+                        ..Default::default()
+                    });
+                }
+            }
+            for item in self.get_variable_completions(content, position) {
+                if item.label.to_lowercase().starts_with(&current_word_lower) {
+                    items.push(item);
+                }
+            }
+        }
+
+        items
+    }
+
+    /// Find the builtin/user function whose argument list the cursor is in.
+    fn find_enclosing_call(
+        &self,
+        tokens: &[mp_lang::lexer::Token],
+        position: Position,
+    ) -> Option<String> {
+        let target_line = position.line as usize + 1;
+        let target_col = position.character as usize + 1;
+
+        let before: Vec<&mp_lang::lexer::Token> = tokens
+            .iter()
+            .filter(|t| {
+                t.span.line < target_line
+                    || (t.span.line == target_line && t.span.column < target_col)
+            })
+            .collect();
+
+        let mut depth: usize = 0;
+        let mut idx = before.len();
+        while idx > 0 {
+            idx -= 1;
+            match &before[idx].kind {
+                TokenKind::RightParen => depth += 1,
+                TokenKind::LeftParen => {
+                    if depth == 0 {
+                        if idx > 0
+                            && let TokenKind::Identifier(name) = &before[idx - 1].kind
+                        {
+                            return Some(name.clone());
+                        }
+                        return None;
+                    }
+                    depth -= 1;
+                }
+                TokenKind::Semicolon | TokenKind::Newline if depth == 0 => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
+    fn get_keyword_completions(&self) -> Vec<CompletionItem> {
+        self.keywords
+            .iter()
+            .map(|kw| {
+                let detail = match *kw {
+                    "let" => "Variable declaration",
+                    "fn" => "Function definition",
+                    "if" => "Conditional statement",
+                    "else" => "Else branch",
+                    "while" => "Loop statement",
+                    "return" => "Return from function",
+                    "break" => "Break from loop",
+                    "continue" => "Continue to next iteration",
+                    "true" => "Boolean true",
+                    "false" => "Boolean false",
+                    "nil" => "Nil value",
+                    "struct" => "Struct definition",
+                    _ => "Keyword",
+                };
+                CompletionItem {
+                    label: kw.to_string(),
+                    kind: Some(CompletionItemKind::KEYWORD),
+                    detail: Some(detail.to_string()),
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+
+    fn get_builtin_function_completions(&self) -> Vec<CompletionItem> {
+        BUILTINS
+            .iter()
+            .map(|spec| CompletionItem {
+                label: spec.name.to_string(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                detail: Some("Built-in function".to_string()),
+                documentation: Some(Documentation::String(spec.doc.to_string())),
+                ..Default::default()
+            })
+            .collect()
+    }
+
+    fn get_variable_completions(&self, content: &str, position: Position) -> Vec<CompletionItem> {
+        let document = parse_document(content);
+        if !document.lexer_errors.is_empty() {
+            return Vec::new();
+        }
+        let mut variables: HashMap<String, String> = HashMap::new();
+        collect_variables(&document.ast, position, &mut variables);
+
+        let mut names: Vec<String> = variables.keys().cloned().collect();
+        names.sort();
+        names
+            .into_iter()
+            .map(|var| {
+                let var_type = variables[&var].clone();
+                let kind = if var_type.starts_with("fn(") {
+                    Some(CompletionItemKind::FUNCTION)
+                } else if var_type.starts_with("struct {") {
+                    Some(CompletionItemKind::CLASS)
+                } else {
+                    Some(CompletionItemKind::VARIABLE)
+                };
+                CompletionItem {
+                    label: var,
+                    kind,
+                    detail: Some(var_type),
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+
+    fn get_function_argument_completions(&self, func_name: &str) -> Vec<CompletionItem> {
+        let (label, detail) = match func_name {
+            "print" => ("values", "Any values to print"),
+            "len" => ("collection", "String, array, object or struct"),
+            "type" => ("value", "Any value"),
+            "str" | "int" | "float" => ("value", "Value to convert"),
+            "push" => ("array, item", "Array and the item to append"),
+            "pop" => ("array", "Array to pop from"),
+            "random" => ("min, max", "Optional bounds"),
+            _ => return Vec::new(),
+        };
+        let doc = builtin(func_name).map(|s| s.doc.to_string());
+        vec![CompletionItem {
+            label: label.to_string(),
+            kind: Some(CompletionItemKind::VARIABLE),
+            detail: Some(detail.to_string()),
+            documentation: doc.map(Documentation::String),
+            ..Default::default()
+        }]
+    }
+}
+
+fn defined_before(span: mp_lang::lexer::Span, position: Position) -> bool {
+    let def_line = span.line;
+    let cursor_line = position.line as usize + 1;
+    if def_line != cursor_line {
+        return def_line < cursor_line;
+    }
+    span.column.saturating_sub(1) <= position.character as usize
+}
+
+fn collect_variables(
+    ast: &[Stmt],
+    position: Position,
+    variables: &mut HashMap<String, String>,
+) {
+    for stmt in ast {
+        match &stmt.kind {
+            StmtKind::Let {
+                name,
+                name_span,
+                value,
+            } => {
+                if !defined_before(*name_span, position) {
+                    continue;
+                }
+                let var_type = infer_type_with_vars(value, &|n| variables.get(n).cloned());
+                variables.insert(name.clone(), var_type);
+                collect_expr_variables(value, position, variables);
+            }
+            StmtKind::Function {
+                name,
+                name_span,
+                params,
+                body,
+            } => {
+                if defined_before(*name_span, position) {
+                    variables.insert(name.clone(), format!("fn({})", params.join(", ")));
+                }
+                collect_expr_variables(body, position, variables);
+            }
+            StmtKind::Struct {
+                name,
+                name_span,
+                fields,
+            } => {
+                if defined_before(*name_span, position) {
+                    let fields_str: Vec<String> = fields.iter().map(|(f, _)| f.clone()).collect();
+                    variables.insert(
+                        name.clone(),
+                        format!("struct {{ {} }}", fields_str.join(", ")),
+                    );
+                }
+                for (_, default) in fields {
+                    if let Some(expr) = default {
+                        collect_expr_variables(expr, position, variables);
+                    }
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) => {
+                collect_expr_variables(expr, position, variables);
+            }
+            StmtKind::Return(Some(expr)) => collect_expr_variables(expr, position, variables),
+            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+        }
+    }
+}
+
+fn collect_expr_variables(
+    expr: &Expr,
+    position: Position,
+    variables: &mut HashMap<String, String>,
+) {
+    match &expr.kind {
+        ExprKind::Block(stmts) => collect_variables(stmts, position, variables),
+        ExprKind::If {
+            condition,
+            then_branch,
+            else_branch,
+        } => {
+            collect_expr_variables(condition, position, variables);
+            collect_expr_variables(then_branch, position, variables);
+            if let Some(else_b) = else_branch {
+                collect_expr_variables(else_b, position, variables);
+            }
+        }
+        ExprKind::While { condition, body } => {
+            collect_expr_variables(condition, position, variables);
+            collect_expr_variables(body, position, variables);
+        }
+        ExprKind::Lambda { params, body } => {
+            for param in params {
+                variables.insert(param.clone(), "unknown".to_string());
+            }
+            collect_expr_variables(body, position, variables);
+        }
+        _ => {
+            for child in expr.children() {
+                collect_expr_variables(child, position, variables);
+            }
+        }
+    }
+}

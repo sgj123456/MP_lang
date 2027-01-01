@@ -1,0 +1,11 @@
+[package]
+name = "mp-lang-formatter"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "mp_lang_formatter"
+path = "src/lib.rs"
+
+[dependencies]
+mp_lang = { path = "../mp-lang" }

@@ -1,0 +1,102 @@
+# LSP 实现说明（独立 crate `mp-lang-lsp`）
+
+## 1. 定位与入口
+
+- crate：`crates/mp-lang-lsp`，`lib` 名称 `mp_lang_lsp`，二进制 `mp-lang-lsp`。
+- 依赖：`mp_lang = { path = "../mp-lang" }`、`mp-lang-formatter = { path = "../mp-lang-formatter" }`、`tower-lsp-server`、`tokio`。核心语言库不感知 LSP 与格式化器。
+- 入口 `src/main.rs`：通过 stdio 启动 `LspService::build(MpLanguageServer::new).finish()`。
+- 公共模块：`MpLanguageServer`、`diagnostics`、`completion`、`definition`、`hover`、`inlay_hint`、`symbols`、`shared`。
+
+## 2. 解析缓存（`shared::parse_document`）
+
+- 使用内容 hash 缓存最近 32 份 `Arc<ParsedDocument>`，包含 `tokens`、`lexer_errors`、`ast`、`parser_errors`。
+- `diagnostics`、`inlay_hint`、`completion`、`definition`、`hover`、`symbols` 都通过它取解析结果，避免同一文档重复词法/语法分析。
+- `ParserError` 已从 `mp_lang::parser` 重新导出，缓存可直接保存错误列表。
+
+## 3. UTF-16 坐标约定
+
+LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`（1 起始）已按 UTF-16 计数：
+
+- `start_position(span)`：转换为 0 起始 `Position`。
+- `name_range(span, name)`：结束列为 `start + name.encode_utf16().count()`。
+- `single_char_range(span)`：单字符 token 宽度为 1。
+- `utf16_column_to_char_index(line, utf16_col)`：供补全把光标列转换为字符索引，再安全切分 UTF-8 字符串。
+- `definition::find_identifier_at` 用 `encode_utf16().count()` 判断命中范围。
+- `inlay_hint::end_of_name_position` 同样使用 UTF-16 宽度。
+
+注意：禁止用 `chars().count()` 计算 LSP 宽度；UTF-8 字符串切片必须基于字符索引/边界。
+
+## 4. 各功能模块
+
+### diagnostics（静态分析器）
+
+- `MpDiagnostics::analyze_with_ast(content)` 使用缓存解析，一次遍历收集声明、一次遍历检查使用，返回诊断、变量类型列表与 AST。
+- 声明预扫描 `decl_scopes` 用于重复定义与初始化表达式类型推断；检查阶段 `scopes` 用于变量使用与类型。
+- 函数/Lambda 检查时推入参数作用域、递增 `function_depth`、重置 `loop_depth`，保证 `return/break/continue` 合法性一致。
+- 调用检查：
+  - builtin 参数个数来自 `shared::BUILTINS`；
+  - 用户函数按参数数量检查（`MP008`）；
+  - 结构体检查最多参数（`MP006`）与最少必填参数（`MP014` ERROR）；
+  - 变量中保存的可调用值按推断类型允许，已知非函数类型报 `MP007`。
+
+诊断码：
+
+| 码 | 级别 | 含义 |
+|----|------|------|
+| `MP001` | ERROR | 词法错误 |
+| `MP002` | ERROR | 语法错误 |
+| `MP003` | ERROR | 同作用域变量重复定义 |
+| `MP004` | WARNING | 函数重复定义 |
+| `MP005` | ERROR | 未定义变量/函数引用 |
+| `MP006` | ERROR/WARNING | builtin 参数越界或结构体参数过多 |
+| `MP007` | ERROR | 未定义函数或变量不可调用 |
+| `MP008` | ERROR/WARNING | 用户函数参数个数不匹配（少报 ERROR，多报 WARNING） |
+| `MP009` | WARNING | 结构体重复定义 |
+| `MP011` | ERROR | 循环外 `break` |
+| `MP012` | ERROR | 循环外 `continue` |
+| `MP013` | ERROR | 函数外 `return` |
+| `MP014` | ERROR | 结构体缺少必填字段 |
+
+（`MP010` 当前未使用。）
+
+### completion
+
+- 关键字、builtin（来自 `shared::BUILTINS`）、变量/函数/结构体补全；支持调用参数上下文提示。
+- 光标位于行首/空白或 `.`/`:` 后时展示全部候选；否则按前缀过滤。
+- 收集变量时按源码位置过滤 `defined_before`，并递归 Block/If/While/Lambda。
+- 光标列先经 `utf16_column_to_char_index` 转换，兼容中文/emoji 源码。
+
+### definition / references
+
+- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义。
+- 引用搜索基于 token 的 `Identifier`，范围使用 `name_range`。
+
+### hover
+
+- 按 token 的 UTF-16 宽度定位光标；显示 builtin 文档、类型、关键字与运算符说明、`.`/`:` 属性访问提示。
+
+### inlay_hint
+
+- 维护作用域栈 `Vec<HashMap<String, String>>`，逐个语句处理：先推断并输出 `: type`，再写入当前作用域；块/if/while/函数/Lambda 正确 push/pop，避免同名遮蔽串类型。
+- 函数签名输出 `(_ , ...)` 或带返回类型 `(...) -> type`。
+- 位置由 `end_of_name_position`（UTF-16）计算。
+
+### symbols
+
+- 提取顶层函数、变量、结构体 `DocumentSymbol`，范围基于 `name_range`；变量根据表达式推断 FUNCTION/ARRAY/OBJECT 等类型；Lambda/Call 识别为函数类型。
+
+### server
+
+- `did_change` 取最后一份内容变更，`did_close` 清理诊断并解析 URI；格式化请求调用独立的 `mp_lang_formatter::format_code`。
+
+## 5. 与核心库的一致性清单
+
+修改核心语法/语义时，LSP crate 至少检查：
+
+1. `shared::infer_type_with_vars` 对新表达式/语句的类型推断；
+2. `diagnostics` 的声明收集与使用检查（含新 AST 变体遍历）；
+3. `inlay_hint` 的提示提取与作用域；
+4. `completion` 的变量收集与关键字列表；
+5. `definition`/`symbols`/`hover` 的 AST/token 遍历；
+6. `shared::BUILTINS` 与核心 `BuiltinFunction::ALL` 的参数/返回类型/文档；
+7. `crates/mp-lang-lsp/tests/` 下回归测试。

@@ -12,9 +12,11 @@ straightforward semantics, and includes IDE support via LSP.
 - **Dynamic Typing**: No type declarations required
 - **Built-in Types**: Numbers (Int/Float), Strings, Booleans, Arrays, Objects, Functions, Nil
 - **Control Flow**: If/else conditionals, while loops, break/continue
-- **Functions**: User-defined functions with return statements
-- **Block Expressions**: Code blocks with automatic return values
-- **Structs**: User-defined compound types
+- **Functions**: User-defined functions, lexical closures and first-class functions
+- **Lambdas**: Anonymous functions with `fn(params) expression` syntax
+- **Block Expressions**: Code blocks whose last expression is the result
+- **Structs**: User-defined compound types with defaults and required fields
+- **Hoisting**: Top-level functions and structs are visible before their definition
 - **REPL**: Interactive programming environment
 - **Formatter**: Built-in code formatter
 - **LSP Support**: Full Language Server Protocol implementation for IDE integration
@@ -44,7 +46,7 @@ straightforward semantics, and includes IDE support via LSP.
 | Boolean  | True or false             | `true`, `false`               |
 | Array    | Ordered collection        | `[1, 2, 3]`                   |
 | Object   | Key-value pairs           | `{"key": "value"}`            |
-| Function | Callable function         | `fn add(a, b) { ... }`        |
+| Function | Callable function         | `fn add(a, b) { ... }`, `fn(x) x + 1` |
 | Struct   | User-defined type         | `struct Person { name, age }` |
 | Nil      | Empty value               | `nil`                         |
 
@@ -177,7 +179,7 @@ let person = {
     "name": "Bob",
     "age": 30
 };
-print(person["name"]);
+print(person["name"]);   // or person.name
 ```
 
 ### Structs
@@ -230,19 +232,24 @@ comment
 */
 ```
 
+The formatter preserves comments and blank lines.
+
 ## Project Structure
 
 ```
 mp_lang/
-├── src/
-│   ├── lexer/          # Lexical analysis
-│   ├── parser/         # Syntax parsing
-│   ├── runtime/        # Interpreter & evaluator
-│   ├── lsp/            # Language Server Protocol
-│   ├── formatter.rs    # Code formatter
-│   └── lib.rs          # Core library
+├── crates/
+│   ├── mp-lang/            # Core language library (lexer, parser, runtime)
+│   │   ├── src/
+│   │   └── tests/
+│   ├── mp-lang-formatter/  # Standalone formatter crate
+│   │   ├── src/
+│   │   └── tests/
+│   ├── mp-lang-lsp/        # Standalone LSP server crate
+│   │   ├── src/
+│   │   └── tests/
+│   └── mp-cli/             # CLI and REPL (mp binary)
 ├── [examples](./examples)  # Sample MP programs
-├── tests/              # Test suites
 └── vscode-extension/   # VS Code plugin
 ```
 
@@ -258,7 +265,15 @@ cargo test
 
 ## IDE Support
 
-MP includes full LSP (Language Server Protocol) implementation with:
+The workspace separates peripheral tools from the core language library:
+`mp-lang-formatter` formats MP source, `mp-lang-lsp` implements the LSP server,
+and `mp-cli` provides the `mp` binary and REPL. Build the tools with:
+
+```bash
+cargo build -p mp-lang-formatter -p mp-lang-lsp -p mp-cli
+```
+
+MP includes full LSP implementation with:
 
 - **Autocompletion**: Intelligent code suggestions
 - **Hover**: Display type information on hover

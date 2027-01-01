@@ -1,0 +1,120 @@
+use crate::shared::{name_range, parse_document};
+use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
+use tower_lsp_server::ls_types::*;
+
+#[derive(Debug)]
+pub struct MpSymbols;
+
+impl Default for MpSymbols {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MpSymbols {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn symbols(&self, content: &str) -> Vec<DocumentSymbol> {
+        let mut symbols = Vec::new();
+        let document = parse_document(content);
+        for stmt in &document.ast {
+            self.extract_symbol_from_stmt(stmt, &mut symbols);
+        }
+        symbols
+    }
+
+    fn extract_symbol_from_stmt(&self, stmt: &Stmt, symbols: &mut Vec<DocumentSymbol>) {
+        match &stmt.kind {
+            StmtKind::Function {
+                name,
+                name_span,
+                params,
+                ..
+            } => {
+                if name.is_empty() {
+                    return;
+                }
+                let range = name_range(*name_span, name);
+                #[allow(deprecated)]
+                let symbol = DocumentSymbol {
+                    name: name.clone(),
+                    detail: Some(format!("fn({})", params.join(", "))),
+                    kind: SymbolKind::FUNCTION,
+                    tags: None,
+                    deprecated: None,
+                    range,
+                    selection_range: range,
+                    children: None,
+                };
+                symbols.push(symbol);
+            }
+            StmtKind::Let {
+                name,
+                name_span,
+                value,
+            } => {
+                if name.is_empty() {
+                    return;
+                }
+                let range = name_range(*name_span, name);
+                let kind = self.infer_variable_kind(value);
+                #[allow(deprecated)]
+                let symbol = DocumentSymbol {
+                    name: name.clone(),
+                    detail: Some("let".to_string()),
+                    kind,
+                    tags: None,
+                    deprecated: None,
+                    range,
+                    selection_range: range,
+                    children: None,
+                };
+                symbols.push(symbol);
+            }
+            StmtKind::Struct {
+                name,
+                name_span,
+                fields,
+            } => {
+                if name.is_empty() {
+                    return;
+                }
+                let range = name_range(*name_span, name);
+                let detail = fields
+                    .iter()
+                    .map(|(f, _)| f.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                #[allow(deprecated)]
+                let symbol = DocumentSymbol {
+                    name: name.clone(),
+                    detail: Some(format!("struct {{ {} }}", detail)),
+                    kind: SymbolKind::STRUCT,
+                    tags: None,
+                    deprecated: None,
+                    range,
+                    selection_range: range,
+                    children: None,
+                };
+                symbols.push(symbol);
+            }
+            _ => {}
+        }
+    }
+
+    fn infer_variable_kind(&self, expr: &Expr) -> SymbolKind {
+        match &expr.kind {
+            ExprKind::FunctionCall { .. } | ExprKind::Call { .. } | ExprKind::Lambda { .. } => {
+                SymbolKind::FUNCTION
+            }
+            ExprKind::Array(_) => SymbolKind::ARRAY,
+            ExprKind::Object(_) => SymbolKind::OBJECT,
+            ExprKind::Boolean(_) => SymbolKind::BOOLEAN,
+            ExprKind::String(_) => SymbolKind::STRING,
+            ExprKind::Number(_) => SymbolKind::NUMBER,
+            _ => SymbolKind::VARIABLE,
+        }
+    }
+}

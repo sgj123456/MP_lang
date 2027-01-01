@@ -1,0 +1,13 @@
+[package]
+name = "mp-cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "mp"
+path = "src/main.rs"
+
+[dependencies]
+mp_lang = { path = "../mp-lang" }
+mp-lang-formatter = { path = "../mp-lang-formatter" }
+rustyline = { version = "18.0.0", features = ["derive"] }

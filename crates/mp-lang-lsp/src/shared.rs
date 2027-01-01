@@ -1,0 +1,281 @@
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use tower_lsp_server::ls_types::{Position, Range};
+
+use mp_lang::lexer::{LexerError, Span, Token, TokenKind, tokenize_with_errors};
+use mp_lang::number::Number;
+use mp_lang::parser::{Expr, ExprKind, ParserError, Stmt, StmtKind, parse_with_errors};
+
+/// Metadata for every builtin function. This is the single source of truth
+/// used by completion, hover, diagnostics and type inference.
+pub struct BuiltinSpec {
+    pub name: &'static str,
+    pub min_args: usize,
+    pub max_args: usize,
+    pub return_type: &'static str,
+    pub doc: &'static str,
+}
+
+pub const BUILTINS: &[BuiltinSpec] = &[
+    BuiltinSpec {
+        name: "print",
+        min_args: 0,
+        max_args: usize::MAX,
+        return_type: "nil",
+        doc: "print(...values) - Print values to the console",
+    },
+    BuiltinSpec {
+        name: "input",
+        min_args: 0,
+        max_args: 0,
+        return_type: "string",
+        doc: "input() - Read a line from the console",
+    },
+    BuiltinSpec {
+        name: "len",
+        min_args: 1,
+        max_args: 1,
+        return_type: "int",
+        doc: "len(collection) - Length of a string, array, object or struct",
+    },
+    BuiltinSpec {
+        name: "type",
+        min_args: 1,
+        max_args: 1,
+        return_type: "string",
+        doc: "type(value) - Type name of value",
+    },
+    BuiltinSpec {
+        name: "str",
+        min_args: 1,
+        max_args: 1,
+        return_type: "string",
+        doc: "str(value) - Convert value to a string",
+    },
+    BuiltinSpec {
+        name: "int",
+        min_args: 1,
+        max_args: 1,
+        return_type: "int",
+        doc: "int(value) - Convert a number or string to an integer",
+    },
+    BuiltinSpec {
+        name: "float",
+        min_args: 1,
+        max_args: 1,
+        return_type: "float",
+        doc: "float(value) - Convert a number or string to a float",
+    },
+    BuiltinSpec {
+        name: "random",
+        min_args: 0,
+        max_args: 2,
+        return_type: "number",
+        doc: "random() | random(max) | random(min, max) - Generate a random number",
+    },
+    BuiltinSpec {
+        name: "push",
+        min_args: 2,
+        max_args: 2,
+        return_type: "array",
+        doc: "push(array, item) - Append item to array",
+    },
+    BuiltinSpec {
+        name: "pop",
+        min_args: 1,
+        max_args: 1,
+        return_type: "unknown",
+        doc: "pop(array) - Remove and return the last item of array",
+    },
+    BuiltinSpec {
+        name: "time",
+        min_args: 0,
+        max_args: 0,
+        return_type: "int",
+        doc: "time() - Current Unix timestamp in seconds",
+    },
+];
+
+pub fn builtin(name: &str) -> Option<&'static BuiltinSpec> {
+    BUILTINS.iter().find(|b| b.name == name)
+}
+
+pub fn is_builtin_function(name: &str) -> bool {
+    builtin(name).is_some()
+}
+
+pub fn get_builtin_return_type(name: &str) -> String {
+    builtin(name)
+        .map(|spec| spec.return_type.to_string())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+pub fn infer_type(expr: &Expr) -> String {
+    infer_type_with_vars(expr, &|_| None)
+}
+
+pub fn infer_type_with_vars(
+    expr: &Expr,
+    get_var: &dyn Fn(&str) -> Option<String>,
+) -> String {
+    match &expr.kind {
+        ExprKind::Number(n) => match n {
+            Number::Int(_) => "int".to_string(),
+            Number::Float(_) => "float".to_string(),
+        },
+        ExprKind::Boolean(_) => "bool".to_string(),
+        ExprKind::String(_) => "string".to_string(),
+        ExprKind::Nil => "nil".to_string(),
+        ExprKind::Array(_) => "array".to_string(),
+        ExprKind::Object(_) => "object".to_string(),
+        ExprKind::Variable(name) => get_var(name).unwrap_or_else(|| "unknown".to_string()),
+        ExprKind::Parenthesized(inner) => infer_type_with_vars(inner, get_var),
+        ExprKind::FunctionCall { name, .. } => {
+            if is_builtin_function(name) {
+                get_builtin_return_type(name)
+            } else {
+                "unknown".to_string()
+            }
+        }
+        ExprKind::BinaryOp { op, left, .. } => match op {
+            TokenKind::Plus => {
+                if matches!(left.kind, ExprKind::String(_)) {
+                    "string".to_string()
+                } else {
+                    "number".to_string()
+                }
+            }
+            TokenKind::Minus
+            | TokenKind::Multiply
+            | TokenKind::Divide
+            | TokenKind::Modulo => "number".to_string(),
+            TokenKind::Equal
+            | TokenKind::NotEqual
+            | TokenKind::GreaterThan
+            | TokenKind::LessThan
+            | TokenKind::GreaterThanOrEqual
+            | TokenKind::LessThanOrEqual
+            | TokenKind::LogicalAnd
+            | TokenKind::LogicalOr => "bool".to_string(),
+            TokenKind::Assign => infer_type_with_vars(left, get_var),
+            _ => "unknown".to_string(),
+        },
+        ExprKind::UnaryOp { op, .. } => match op {
+            TokenKind::Minus => "number".to_string(),
+            TokenKind::Not => "bool".to_string(),
+            _ => "unknown".to_string(),
+        },
+        ExprKind::If { .. } => "unknown".to_string(),
+        ExprKind::While { .. } => "nil".to_string(),
+        ExprKind::Call { .. } => "unknown".to_string(),
+        ExprKind::Lambda { .. } => "function".to_string(),
+        ExprKind::Block(stmts) => stmts
+            .last()
+            .map(|stmt| match &stmt.kind {
+                StmtKind::Result(expr) => infer_type_with_vars(expr, get_var),
+                _ => "unknown".to_string(),
+            })
+            .unwrap_or_else(|| "unknown".to_string()),
+        ExprKind::Index { .. } | ExprKind::GetProperty { .. } => "unknown".to_string(),
+    }
+}
+
+pub fn start_position(span: Span) -> Position {
+    Position {
+        line: span.line.saturating_sub(1) as u32,
+        character: span.column.saturating_sub(1) as u32,
+    }
+}
+
+/// Range covering `name` starting at `span` (exclusive end).
+pub fn name_range(span: Span, name: &str) -> Range {
+    let start = start_position(span);
+    Range {
+        start,
+        end: Position {
+            line: start.line,
+            character: start.character + name.encode_utf16().count() as u32,
+        },
+    }
+}
+
+/// Range covering a single-character token at `span`.
+pub fn single_char_range(span: Span) -> Range {
+    let start = start_position(span);
+    Range {
+        start,
+        end: Position {
+            line: start.line,
+            character: start.character + 1,
+        },
+    }
+}
+
+
+/// Parsed representation of a document, shared between LSP features.
+pub struct ParsedDocument {
+    pub tokens: Vec<Token>,
+    pub lexer_errors: Vec<LexerError>,
+    pub ast: Vec<Stmt>,
+    pub parser_errors: Vec<ParserError>,
+}
+
+const DOCUMENT_CACHE_LIMIT: usize = 32;
+
+fn document_cache() -> &'static Mutex<HashMap<u64, Arc<ParsedDocument>>> {
+    static CACHE: OnceLock<Mutex<HashMap<u64, Arc<ParsedDocument>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn content_key(content: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    content.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Parse `content` once and cache the tokens/AST/errors for reuse. LSP
+/// requests call this repeatedly for the same document, so parsing must not be
+/// duplicated between diagnostics, hover, completion, symbols and inlay hints.
+pub fn parse_document(content: &str) -> Arc<ParsedDocument> {
+    let key = content_key(content);
+    if let Some(doc) = document_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+    {
+        return Arc::clone(doc);
+    }
+
+    let (tokens, lexer_errors) = tokenize_with_errors(content);
+    let (ast, parser_errors) = parse_with_errors(tokens.clone());
+    let document = Arc::new(ParsedDocument {
+        tokens,
+        lexer_errors,
+        ast,
+        parser_errors,
+    });
+
+    let mut cache = document_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= DOCUMENT_CACHE_LIMIT {
+        cache.clear();
+    }
+    cache.insert(key, Arc::clone(&document));
+    document
+}
+
+/// Convert an LSP UTF-16 column on `line` into a Unicode scalar index
+/// (suitable for `chars().take(..)`), clamping to the end of the line.
+pub fn utf16_column_to_char_index(line: &str, utf16_column: u32) -> usize {
+    let mut units = 0u32;
+    for (index, ch) in line.chars().enumerate() {
+        if units >= utf16_column {
+            return index;
+        }
+        units += ch.len_utf16() as u32;
+    }
+    line.chars().count()
+}

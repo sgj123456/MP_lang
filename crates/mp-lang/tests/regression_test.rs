@@ -1,0 +1,252 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use mp_lang::{
+    runtime::{
+        environment::value::{Number, Value},
+        eval::eval,
+    },
+    lexer::tokenize_with_errors,
+};
+
+fn eval_source(source: &str) -> Result<Value, mp_lang::InterpreterError> {
+    let (tokens, errors) = tokenize_with_errors(source);
+    assert!(errors.is_empty(), "lexer errors: {errors:?}");
+    let (ast, errors) = mp_lang::parser::parse_with_errors(tokens);
+    assert!(errors.is_empty(), "parser errors: {errors:?}");
+    eval(ast)
+}
+
+fn int(n: i128) -> Value {
+    Value::Number(Number::Int(n))
+}
+
+
+#[test]
+fn mixed_int_float_arithmetic_does_not_panic() {
+    assert_eq!(eval_source("1 + 2.5").unwrap(), Value::Number(Number::Float(3.5)));
+    assert_eq!(eval_source("2.5 * 2").unwrap(), Value::Number(Number::Float(5.0)));
+    assert_eq!(eval_source("1 == 1.0").unwrap(), Value::Boolean(true));
+    assert_eq!(eval_source("2.5 > 2").unwrap(), Value::Boolean(true));
+}
+
+#[test]
+fn arithmetic_errors_become_runtime_errors() {
+    assert!(eval_source("1 / 0").is_err());
+    assert!(eval_source("1 % 0").is_err());
+    assert!(eval_source("1.0 / 0.0").is_err());
+}
+
+#[test]
+fn nil_equality_works() {
+    assert_eq!(eval_source("nil == nil").unwrap(), Value::Boolean(true));
+    assert_eq!(eval_source("nil != 1").unwrap(), Value::Boolean(true));
+    assert_eq!(eval_source("1 == \"1\"").unwrap(), Value::Boolean(false));
+}
+
+#[test]
+fn unicode_len_and_indexing() {
+    assert_eq!(eval_source("len(\"你好\")").unwrap(), int(2));
+    assert_eq!(
+        eval_source("\"你好\"[1]").unwrap(),
+        Value::String("好".to_string())
+    );
+    assert_eq!(
+        eval_source("\"hello\"[-1]").unwrap(),
+        Value::String("o".to_string())
+    );
+    assert_eq!(
+        eval_source("let s = \"你好\"; s[1] = \"x\"; s").unwrap(),
+        Value::String("你x".to_string())
+    );
+}
+
+#[test]
+fn negative_array_indices() {
+    assert_eq!(eval_source("let a = [1, 2]; a[-1]").unwrap(), int(2));
+    let value = eval_source("let a = [1, 2]; a[-1] = 9; a").unwrap();
+    assert_eq!(
+        value,
+        Value::Array(Rc::new(RefCell::new(vec![int(1), int(9)])))
+    );
+    assert!(eval_source("let a = [1]; a[5]").is_err());
+}
+
+#[test]
+fn object_and_struct_mutation() {
+    let obj = eval_source(
+        "let o = {\"a\": 1}; o:a = 2; o.b = 3; o[\"c\"] = 4; [o:a, o.b, o.c]",
+    )
+    .unwrap();
+    assert_eq!(
+        obj,
+        Value::Array(Rc::new(RefCell::new(vec![int(2), int(3), int(4)])))
+    );
+
+    assert_eq!(eval_source("len({})").unwrap(), int(0));
+    assert_eq!(
+        eval_source("type({})").unwrap(),
+        Value::String("object".to_string())
+    );
+
+    assert_eq!(
+        eval_source("struct S { x }; let s = S(1); s.x = 5; s.x").unwrap(),
+        int(5)
+    );
+    assert_eq!(
+        eval_source(
+            "struct S { x }; let s = S(1); s[\"x\"] = 7; s:x"
+        )
+        .unwrap(),
+        int(7)
+    );
+    assert!(eval_source("struct S { x }; let s = S(1); s.y = 1").is_err());
+}
+
+#[test]
+fn struct_array_defaults_are_not_shared() {
+    assert_eq!(
+        eval_source(
+            "struct S { a = [] }; let p = S(); let q = S(); push(p:a, 1); len(q:a)"
+        )
+        .unwrap(),
+        int(0)
+    );
+    assert_eq!(
+        eval_source("struct S { a = [] }; let p = S(); let q = S(); push(p:a, 1); len(p:a)")
+            .unwrap(),
+        int(1)
+    );
+}
+
+#[test]
+fn assigning_undefined_or_non_variable_is_an_error() {
+    assert!(eval_source("x = 1").is_err());
+    assert!(eval_source("fn f() { 1 }; f = 2").is_err());
+    assert!(eval_source("struct S { x }; S = 2").is_err());
+}
+
+#[test]
+fn control_flow_outside_context_is_rejected() {
+    assert!(eval_source("break").is_err());
+    assert!(eval_source("continue").is_err());
+    assert!(eval_source("return 1").is_err());
+    // `break` inside a function must not escape into the caller's loop.
+    assert!(
+        eval_source("let n = 0; fn f() { break }; while n < 3 { n = n + 1; f() }").is_err()
+    );
+}
+
+#[test]
+fn logical_operators_short_circuit_and_use_truthiness() {
+    assert_eq!(
+        eval_source("fn boom() { return 1 / 0 }; false && boom()").unwrap(),
+        Value::Boolean(false)
+    );
+    assert_eq!(
+        eval_source("fn boom() { return 1 / 0 }; true || boom()").unwrap(),
+        Value::Boolean(true)
+    );
+    assert_eq!(eval_source("0 || 5").unwrap(), Value::Boolean(true));
+    assert_eq!(eval_source("\"\" && true").unwrap(), Value::Boolean(false));
+    assert_eq!(eval_source("if 1 { 2 } else { 3 }").unwrap(), int(2));
+    assert_eq!(eval_source("if nil { 2 } else { 3 }").unwrap(), int(3));
+}
+
+#[test]
+fn functions_use_lexical_scoping() {
+    assert_eq!(
+        eval_source("let x = 1; fn f() { return x }; fn g() { let x = 2; return f() }; g()")
+            .unwrap(),
+        int(1)
+    );
+}
+
+#[test]
+fn function_arity_and_recursion_limit_are_checked() {
+    assert!(eval_source("fn f(a) { return a }; f()").is_err());
+    assert!(eval_source("fn f(a) { return a }; f(1, 2)").is_err());
+    assert!(eval_source("fn f(n) { return f(n) }; f(0)").is_err());
+}
+
+#[test]
+fn property_dot_syntax_is_supported() {
+    assert_eq!(
+        eval_source("let o = {\"a\": 1}; o.a").unwrap(),
+        int(1)
+    );
+    assert_eq!(
+        eval_source("struct S { x }; let s = S(2); s.x").unwrap(),
+        int(2)
+    );
+}
+
+#[test]
+fn functions_are_first_class_and_lambdas_work() {
+    assert_eq!(eval_source("let f = fn(x) x + 1; f(2)").unwrap(), int(3));
+    assert_eq!(
+        eval_source("fn apply(f, x) { return f(x) }; apply(fn(y) y * 2, 3)").unwrap(),
+        int(6)
+    );
+    assert_eq!(
+        eval_source("let add = fn(a, b) { return a + b }; add(4, 5)").unwrap(),
+        int(9)
+    );
+    assert_eq!(
+        eval_source("let p = print; type(p)").unwrap(),
+        Value::String("function".to_string())
+    );
+}
+
+#[test]
+fn top_level_functions_and_structs_are_hoisted() {
+    assert_eq!(eval_source("let r = add(1, 2); fn add(a, b) { return a + b }; r").unwrap(), int(3));
+    assert_eq!(
+        eval_source("let p = Point(1, 2); struct Point { x, y }; p.x + p.y").unwrap(),
+        int(3)
+    );
+}
+
+#[test]
+fn struct_defaults_are_evaluated_at_instantiation_and_required_fields_checked() {
+    assert_eq!(
+        eval_source("struct S { x = 1 + 2 }; let a = S(); let b = S(); a.x + b.x").unwrap(),
+        int(6)
+    );
+    assert_eq!(
+        eval_source("struct S { x = 1 }; let a = S(); a.x = 5; let b = S(); b.x").unwrap(),
+        int(1)
+    );
+    assert!(eval_source("struct S { x }; S()").is_err());
+}
+
+#[test]
+fn object_preserves_insertion_order() {
+    let value = eval_source("let o = {\"b\": 1, \"a\": 2}; o[\"c\"] = 3; o").unwrap();
+    assert_eq!(value.to_string(), "{b: 1, a: 2, c: 3}");
+}
+
+#[test]
+fn multiline_expressions_are_allowed() {
+    assert_eq!(
+        eval_source("let x =\n  1 +\n  2\nx").unwrap(),
+        int(3)
+    );
+    assert_eq!(
+        eval_source("fn add(a, b) { return a + b };\nadd(\n 1,\n 2\n)").unwrap(),
+        int(3)
+    );
+}
+
+#[test]
+fn runtime_errors_include_source_span() {
+    let error = eval_source("let x = 1;\nlet y = missing;").unwrap_err();
+    assert!(error.to_string().contains("Error at 2:"), "error was: {error}");
+}
+
+#[test]
+fn cyclic_values_print_and_compare_safely() {
+    let value = eval_source("let a = []; push(a, a); a").unwrap();
+    assert_eq!(value.to_string(), "[[<cycle>]]");
+    assert_eq!(eval_source("let a = []; push(a, a); a == a").unwrap(), Value::Boolean(true));
+}

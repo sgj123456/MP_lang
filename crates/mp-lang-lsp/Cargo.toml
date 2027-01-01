@@ -1,0 +1,18 @@
+[package]
+name = "mp-lang-lsp"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "mp_lang_lsp"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mp-lang-lsp"
+path = "src/main.rs"
+
+[dependencies]
+mp_lang = { path = "../mp-lang" }
+mp-lang-formatter = { path = "../mp-lang-formatter" }
+tower-lsp-server = "0.23.0"
+tokio = { version = "1.0", features = ["full"] }

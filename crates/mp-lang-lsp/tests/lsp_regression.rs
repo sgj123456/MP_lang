@@ -1,0 +1,119 @@
+use mp_lang_lsp::{
+    completion::MpCompleter,
+    diagnostics::MpDiagnostics,
+    inlay_hint::MpInlayHints,
+};
+use tower_lsp_server::ls_types::{NumberOrString, Position};
+
+#[test]
+fn diagnostics_do_not_duplicate_lexer_errors() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("let x = @");
+    let lexer_errors = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP001".to_string())))
+        .count();
+    assert_eq!(lexer_errors, 1, "lexer errors: {items:?}");
+}
+
+#[test]
+fn diagnostics_reject_undefined_assignment_and_top_level_return() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("x = 1\nreturn 1");
+    let codes: Vec<_> = items
+        .iter()
+        .filter_map(|d| match &d.code {
+            Some(NumberOrString::String(code)) => Some(code.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(codes.contains(&"MP005"), "codes: {codes:?}");
+    assert!(codes.contains(&"MP013"), "codes: {codes:?}");
+}
+
+#[test]
+fn diagnostics_report_redefinition_inside_blocks() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("{ let x = 1; let x = 2 }");
+    assert!(
+        items
+            .iter()
+            .any(|d| d.code == Some(NumberOrString::String("MP003".to_string())))
+    );
+}
+
+#[test]
+fn inlay_hint_position_is_after_name() {
+    let hints = MpInlayHints::new().provide("let x = 42");
+    assert_eq!(hints.len(), 1);
+    assert_eq!(hints[0].position, Position { line: 0, character: 5 });
+}
+
+#[test]
+fn completion_handles_unicode_source_without_panicking() {
+    let completer = MpCompleter::new();
+    let content = "let 名字 = 1\n名";
+    let items = completer.complete(content, Position { line: 1, character: 1 });
+    assert!(!items.is_empty());
+}
+
+#[test]
+fn diagnostics_understand_lambdas() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("let f = fn(x) { x }; f(1);");
+    let errors: Vec<_> = items
+        .iter()
+        .filter(|d| d.severity == Some(tower_lsp_server::ls_types::DiagnosticSeverity::ERROR))
+        .collect();
+    assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+
+    let (items, _) = diagnostics.analyze("let f = fn(x) { break };");
+    assert!(items.iter().any(|d| d.code == Some(NumberOrString::String("MP011".to_string()))));
+}
+
+#[test]
+fn parse_document_is_cached() {
+    let first = mp_lang_lsp::shared::parse_document("let x = 1");
+    let second = mp_lang_lsp::shared::parse_document("let x = 1");
+    assert!(std::sync::Arc::ptr_eq(&first, &second));
+}
+
+#[test]
+fn inlay_hints_use_scopes_for_shadowed_variables() {
+    let content = "let x = \"s\";\n{\n  let x = 1;\n  x\n}\nx";
+    let hints = MpInlayHints::new().provide(content);
+    let labels: Vec<(u32, String)> = hints
+        .into_iter()
+        .map(|hint| {
+            let label = match hint.label {
+                tower_lsp_server::ls_types::InlayHintLabel::String(s) => s,
+                _ => String::new(),
+            };
+            (hint.position.line, label)
+        })
+        .collect();
+    assert!(labels.contains(&(0, ": string".to_string())), "{labels:?}");
+    assert!(labels.contains(&(2, ": int".to_string())), "{labels:?}");
+}
+
+#[test]
+fn unicode_inlay_hint_positions_use_utf16_columns() {
+    let hints = MpInlayHints::new().provide("let 名字 = 1");
+    assert_eq!(hints.len(), 1);
+    // `let ` = 4 columns, `名字` = 2 UTF-16 code units -> column 6 (zero-based).
+    assert_eq!(hints[0].position, Position::new(0, 6));
+}
+
+#[test]
+fn struct_missing_required_field_is_error() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("struct S { x }; S();");
+    let mp014 = items
+        .iter()
+        .find(|d| d.code == Some(NumberOrString::String("MP014".to_string())));
+    assert!(mp014.is_some());
+    assert_eq!(
+        mp014.unwrap().severity,
+        Some(tower_lsp_server::ls_types::DiagnosticSeverity::ERROR)
+    );
+}
