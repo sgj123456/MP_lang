@@ -313,7 +313,7 @@ MP includes full LSP implementation with:
 - **Document Links**: Clickable links on resolvable `import` paths opening module files
 - **Code Folding**: Fold multi-line brace blocks and functions
 - **Signature Help**: Parameter hints for functions, struct constructors, builtins and qualified module calls (`alias.func(`)
-- **Code Actions**: Quick fixes for unused variables (`_` prefix), unreachable block statements, misspelled module export members, and creating missing imported module files
+- **Code Actions**: Quick fixes for unused variables (`_` prefix), unused imports, unreachable block statements, misspelled module export members, and creating missing imported module files
 - **Diagnostics**: Real-time static analysis (MP001–MP018), including unresolved imports, unknown module exports, unreachable code and unused variables; watched module changes revalidate open files
 - **Inlay Hints**: Show variable types inline
 - **Workspace Symbols**: Search across open files

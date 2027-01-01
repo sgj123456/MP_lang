@@ -120,7 +120,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### code_actions
 
-- `MP016` 未使用 `let` 变量（名称不以 `_` 开头）提供 `QUICKFIX`：使用作用域感知 `rename` 将变量及引用统一改为 `_<name>`，并作为 preferred action。
+- `MP016` 未使用 `let` 变量（名称不以 `_` 开头）提供 `QUICKFIX`：使用作用域感知 `rename` 将变量及引用统一改为 `_<name>`，并作为 preferred action；未使用 `import` 别名若独占一行（`import "..." as alias`）则提供 `Remove unused import '<alias>'` 删除整行。
 - `MP015` 不可达代码提供 `QUICKFIX`：当首个不可达语句位于新行且其后所有语句均在同一声明块尾部时，删除该行到块右花括号之前的不可达语句；与可达代码同处一行或顶层语句不提供修复。
 - `MP017` 无法解析的导入路径提供 `QUICKFIX`：若目标词法规范化后不存在且所在父目录存在，则通过 `WorkspaceEdit.document_changes` 的 `create` 资源操作创建该模块文件（标题 `Create module "<path>"`）。
 - `MP018` 模块成员拼写错误提供 `QUICKFIX`：当 `alias.member` 的 `member` 或 `alias["member"]` 的字符串键与模块某个导出名的编辑距离不超过 `max(1, len/2)` 时，建议替换为最接近的导出名（相同距离按字典序取小；字符串下标保留引号）；模块源码优先使用服务器打开文档中的未保存内容。

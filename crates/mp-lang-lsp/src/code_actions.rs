@@ -85,6 +85,17 @@ impl MpCodeActions {
             if code != "MP016" {
                 continue;
             }
+            if let Some((title, edit)) = unused_import_edit(content, uri, diagnostic, &document) {
+                actions.push(CodeAction {
+                    title,
+                    kind: Some(CodeActionKind::QUICKFIX),
+                    diagnostics: Some(vec![diagnostic.clone()]),
+                    edit: Some(edit),
+                    is_preferred: Some(true),
+                    ..Default::default()
+                });
+                continue;
+            }
             let line = diagnostic.range.start.line as usize + 1;
             let col = diagnostic.range.start.character as usize + 1;
             let Some(name) = document.tokens.iter().find_map(|token| {
@@ -116,6 +127,97 @@ impl MpCodeActions {
         }
         actions
     }
+}
+
+fn unused_import_edit(
+    content: &str,
+    uri: &str,
+    diagnostic: &Diagnostic,
+    document: &crate::shared::ParsedDocument,
+) -> Option<(String, WorkspaceEdit)> {
+    let line = diagnostic.range.start.line as usize + 1;
+    let col = diagnostic.range.start.character as usize + 1;
+    let alias = find_import_alias_at(&document.ast, line, col)?;
+    let line_index = diagnostic.range.start.line as usize;
+    let line_text = content.split('\n').nth(line_index)?;
+    let trimmed = line_text.trim();
+    if !trimmed.starts_with("import \"") || !trimmed.ends_with(&format!(" as {alias}")) {
+        return None;
+    }
+    let start = Position::new(diagnostic.range.start.line, 0);
+    let has_newline = content.split('\n').nth(line_index + 1).is_some();
+    let end = if has_newline {
+        Position::new(diagnostic.range.start.line + 1, 0)
+    } else {
+        Position::new(
+            diagnostic.range.start.line,
+            line_text.encode_utf16().count() as u32,
+        )
+    };
+    let parsed_uri: tower_lsp_server::ls_types::Uri = uri.parse().ok()?;
+    let mut changes = HashMap::new();
+    changes.insert(
+        parsed_uri,
+        vec![TextEdit {
+            range: Range::new(start, end),
+            new_text: String::new(),
+        }],
+    );
+    Some((
+        format!("Remove unused import '{alias}'"),
+        WorkspaceEdit {
+            changes: Some(changes),
+            ..Default::default()
+        },
+    ))
+}
+
+fn find_import_alias_at(ast: &[Stmt], line: usize, col: usize) -> Option<String> {
+    fn in_expr(expr: &Expr, line: usize, col: usize) -> Option<String> {
+        if let ExprKind::Block(stmts) = &expr.kind
+            && let Some(alias) = find_import_alias_at(stmts, line, col)
+        {
+            return Some(alias);
+        }
+        expr.children()
+            .into_iter()
+            .find_map(|child| in_expr(child, line, col))
+    }
+    for stmt in ast {
+        match &stmt.kind {
+            StmtKind::Import {
+                alias, alias_span, ..
+            } if alias_span.line == line && alias_span.column == col => {
+                return Some(alias.clone());
+            }
+            StmtKind::Let { value, .. } => {
+                if let Some(alias) = in_expr(value, line, col) {
+                    return Some(alias);
+                }
+            }
+            StmtKind::Function { body, .. } => {
+                if let Some(alias) = in_expr(body, line, col) {
+                    return Some(alias);
+                }
+            }
+            StmtKind::Struct { fields, .. } => {
+                for (_, default) in fields {
+                    if let Some(expr) = default
+                        && let Some(alias) = in_expr(expr, line, col)
+                    {
+                        return Some(alias);
+                    }
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                if let Some(alias) = in_expr(expr, line, col) {
+                    return Some(alias);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 fn missing_module_edit(
