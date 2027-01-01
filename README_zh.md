@@ -92,6 +92,7 @@ MP 是一种简单易学的动态类型编程语言。它语法简洁、语义�
 | `reverse(x)` | 反转字符串或数组 |
 | `map(array, fn)` / `filter(array, fn)` | 映射或筛选数组元素 |
 | `reduce(array, fn, initial)` | 用 `fn(accumulator, item)` 归约数组 |
+| `sort(array)` | 返回数字或字符串数组的排序副本 |
 
 ### 属性访问
 

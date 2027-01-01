@@ -235,6 +235,13 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         return_type: "unknown",
         doc: "reduce(array, function, initial) - Fold an array with fn(accumulator, item)",
     },
+    BuiltinSpec {
+        name: "sort",
+        min_args: 1,
+        max_args: 1,
+        return_type: "array",
+        doc: "sort(array) - Return a sorted copy of an array of numbers or strings",
+    },
 ];
 
 pub fn builtin(name: &str) -> Option<&'static BuiltinSpec> {
@@ -496,6 +503,22 @@ pub fn apply_content_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtin_metadata_matches_runtime_registry() {
+        let mut runtime: Vec<&str> = mp_lang::runtime::environment::function::BuiltinFunction::ALL
+            .iter()
+            .map(|builtin| builtin.name())
+            .collect();
+        let mut lsp: Vec<&str> = BUILTINS.iter().map(|spec| spec.name).collect();
+        runtime.sort_unstable();
+        lsp.sort_unstable();
+        assert_eq!(runtime, lsp);
+        assert_eq!(
+            lsp.len(),
+            std::collections::HashSet::<&str>::from_iter(lsp.iter().copied()).len()
+        );
+    }
 
     #[test]
     fn apply_content_changes_handles_utf16_ranges_and_full_replacements() {

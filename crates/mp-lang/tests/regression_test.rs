@@ -413,6 +413,21 @@ fn string_collection_and_math_builtins_work() {
         eval_source("fn double(x) { return x * 2 }; str(map([3, 4], double))").unwrap(),
         Value::String("[6, 8]".to_string())
     );
+    assert_eq!(
+        eval_source("str(sort([3, 1.5, 2]))").unwrap(),
+        Value::String("[1.5, 2, 3]".to_string())
+    );
+    assert_eq!(
+        eval_source("str(sort([\"b\", \"a\", \"c\"]))").unwrap(),
+        Value::String("[a, b, c]".to_string())
+    );
+    assert_eq!(
+        eval_source(
+            "let original = [3, 1]; let sorted = sort(original); str(original) + str(sorted)"
+        )
+        .unwrap(),
+        Value::String("[3, 1][1, 3]".to_string())
+    );
 
     for source in [
         "slice(1, 0)",
@@ -444,6 +459,10 @@ fn string_collection_and_math_builtins_work() {
         "reduce([1], fn(a, b) a + b)",
         "reduce([1], 1, 0)",
         "map([1], fn(a, b) a)",
+        "sort(1)",
+        "sort([1, \"a\"])",
+        "sort([true])",
+        "sort([1], [2])",
     ] {
         assert!(eval_source(source).is_err(), "{source}");
     }

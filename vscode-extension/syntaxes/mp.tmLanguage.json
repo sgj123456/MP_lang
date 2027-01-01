@@ -126,7 +126,7 @@
         },
         {
           "name": "support.function.builtin.mp",
-          "match": "\\b(print|input|int|float|str|random|len|type|push|pop|time|slice|split|join|keys|abs|floor|ceil|sqrt|min|max|args|trim|upper|lower|replace|contains|reverse|map|filter|reduce)\\b"
+          "match": "\\b(print|input|int|float|str|random|len|type|push|pop|time|slice|split|join|keys|abs|floor|ceil|sqrt|min|max|args|trim|upper|lower|replace|contains|reverse|map|filter|reduce|sort)\\b"
         }
       ]
     },

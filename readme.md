@@ -93,6 +93,7 @@ straightforward semantics, and includes IDE support via LSP.
 | `reverse(x)`         | Reverse a string or array |
 | `map(array, fn)` / `filter(array, fn)` | Transform or filter array elements |
 | `reduce(array, fn, initial)` | Fold array with `fn(accumulator, item)` |
+| `sort(array)`        | Sorted copy of a number or string array |
 
 ## Usage
 

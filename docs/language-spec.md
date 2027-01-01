@@ -119,12 +119,13 @@ let q = Person("Bob", 30);
 
 ## 7. 内置函数
 
-`print(...values)`、`input()`、`len(x)`、`type(x)`、`str(x)`、`int(x)`、`float(x)`、`random([max])` / `random(min, max)`、`push(array, item)`、`pop(array)`、`time()`、`slice(value, start[, end])`、`split(string, separator)`、`join(array, separator)`、`keys(collection)`、`abs(x)`、`floor(x)`、`ceil(x)`、`sqrt(x)`、`min(a, b)`、`max(a, b)`、`args()`、`trim(string)`、`upper(string)`、`lower(string)`、`replace(string, old, new)`、`contains(collection, value)`、`reverse(string_or_array)`、`map(array, function)`、`filter(array, function)`、`reduce(array, function, initial)`。
+`print(...values)`、`input()`、`len(x)`、`type(x)`、`str(x)`、`int(x)`、`float(x)`、`random([max])` / `random(min, max)`、`push(array, item)`、`pop(array)`、`time()`、`slice(value, start[, end])`、`split(string, separator)`、`join(array, separator)`、`keys(collection)`、`abs(x)`、`floor(x)`、`ceil(x)`、`sqrt(x)`、`min(a, b)`、`max(a, b)`、`args()`、`trim(string)`、`upper(string)`、`lower(string)`、`replace(string, old, new)`、`contains(collection, value)`、`reverse(string_or_array)`、`map(array, function)`、`filter(array, function)`、`reduce(array, function, initial)`、`sort(array)`。
 
 - `args()` 返回命令行传递给脚本的参数数组（字符串）；`mp script.mp a b` 时结果为 `["a", "b"]`，REPL 中为空数组。
 
 - 内置函数在运行时同样校验参数个数，不允许忽略多余参数。
 - `slice` 支持字符串（按字符）与数组，负索引从末尾计数并截断到边界；`keys` 保持对象/结构体字段插入顺序。
+- `sort` 返回排序后的新数组，不接受原地修改；支持全为数字或全为字符串的数组，混合或其他元素类型报类型错误。
 - `map`/`filter` 对数组元素调用单参数回调函数（`filter` 按真值保留元素），`reduce` 以 `fn(accumulator, item)` 从左到右归约数组并返回最终累积值；回调可以是函数名或 Lambda，参数个数错误按普通函数调用报错。
 - `trim`/`upper`/`lower` 逐字符处理字符串；`replace` 要求搜索串非空并替换全部匹配；`contains` 检查字符串子串或数组元素（使用值相等）；`reverse` 反转字符串字符顺序或生成逆序数组。
 

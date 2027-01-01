@@ -44,6 +44,7 @@ pub enum BuiltinFunction {
     Map,
     Filter,
     Reduce,
+    Sort,
 }
 
 impl BuiltinFunction {
@@ -80,6 +81,7 @@ impl BuiltinFunction {
         BuiltinFunction::Map,
         BuiltinFunction::Filter,
         BuiltinFunction::Reduce,
+        BuiltinFunction::Sort,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -115,6 +117,7 @@ impl BuiltinFunction {
             BuiltinFunction::Map => "map",
             BuiltinFunction::Filter => "filter",
             BuiltinFunction::Reduce => "reduce",
+            BuiltinFunction::Sort => "sort",
         }
     }
 }
@@ -658,6 +661,38 @@ fn reduce(
     Ok(accumulator)
 }
 
+fn sort(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "sort")?;
+    let Value::Array(array) = &args[0] else {
+        return Err(InterpreterError::TypeMismatch(
+            "sort() expects an array of numbers or strings".to_string(),
+        ));
+    };
+    let items = array.borrow().clone();
+    if items.is_empty() {
+        return Ok(Value::Array(Rc::new(RefCell::new(items))));
+    }
+    let mut sorted = items.clone();
+    if items.iter().all(|item| matches!(item, Value::Number(_))) {
+        sorted.sort_by(|a, b| match (a, b) {
+            (Value::Number(x), Value::Number(y)) => {
+                x.partial_cmp(y).unwrap_or(std::cmp::Ordering::Equal)
+            }
+            _ => std::cmp::Ordering::Equal,
+        });
+    } else if items.iter().all(|item| matches!(item, Value::String(_))) {
+        sorted.sort_by(|a, b| match (a, b) {
+            (Value::String(x), Value::String(y)) => x.cmp(y),
+            _ => std::cmp::Ordering::Equal,
+        });
+    } else {
+        return Err(InterpreterError::TypeMismatch(
+            "sort() expects an array of numbers or strings".to_string(),
+        ));
+    }
+    Ok(Value::Array(Rc::new(RefCell::new(sorted))))
+}
+
 fn script_args(args: Vec<Value>, ctx: &EvalContext) -> Result<Value, InterpreterError> {
     check_arity(&args, 0, "args")?;
     let values: Vec<Value> = ctx
@@ -707,6 +742,7 @@ impl Fun for BuiltinFunction {
             BuiltinFunction::Map => map(args, env, ctx),
             BuiltinFunction::Filter => filter(args, env, ctx),
             BuiltinFunction::Reduce => reduce(args, env, ctx),
+            BuiltinFunction::Sort => sort(args),
         }
     }
 }
