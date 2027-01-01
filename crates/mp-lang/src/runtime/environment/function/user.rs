@@ -40,10 +40,7 @@ impl Fun for UserFunction {
             ));
         }
 
-        let env = Rc::new(RefCell::new(Environment::new_child(self.closure.clone())));
-        for (param, arg) in self.params.iter().zip(args) {
-            env.borrow_mut().define(param.clone(), arg)?;
-        }
+        let env = bind_params(self, args)?;
 
         ctx.call_depth += 1;
         ctx.function_depth += 1;
@@ -51,14 +48,36 @@ impl Fun for UserFunction {
         // must not catch `break`/`continue` from inside this function body.
         let saved_loop_depth = ctx.loop_depth;
         ctx.loop_depth = 0;
-        let result = match eval_expr_ctx(&self.body, &env, ctx) {
-            Err(InterpreterError::Return(value)) => Ok(value),
-            other => other,
-        };
+        let result = run_body(&self.body, &env, ctx);
         ctx.loop_depth = saved_loop_depth;
         ctx.function_depth -= 1;
         ctx.call_depth -= 1;
         result
+    }
+}
+
+fn bind_params(
+    function: &UserFunction,
+    args: Vec<Value>,
+) -> Result<Rc<RefCell<Environment>>, InterpreterError> {
+    let env = Rc::new(RefCell::new(Environment::new_child(
+        function.closure.clone(),
+    )));
+    for (param, arg) in function.params.iter().zip(args) {
+        env.borrow_mut().define(param.clone(), arg)?;
+    }
+    Ok(env)
+}
+
+#[inline(never)]
+fn run_body(
+    body: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    match eval_expr_ctx(body, env, ctx) {
+        Err(InterpreterError::Return(value)) => Ok(value),
+        other => other,
     }
 }
 

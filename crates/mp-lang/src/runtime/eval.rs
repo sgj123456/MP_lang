@@ -135,61 +135,93 @@ fn eval_stmt_inner(
             eval_expr_ctx(expr, env, ctx)?;
             Ok(Value::Nil)
         }
-        StmtKind::Let { name, value, .. } => {
-            let value = eval_expr_ctx(value, env, ctx)?;
-            env.borrow_mut().define(name.clone(), value)?;
-            Ok(Value::Nil)
-        }
+        StmtKind::Let { name, value, .. } => eval_let_stmt(name, value, env, ctx),
         StmtKind::Function {
             name, params, body, ..
-        } => {
-            let closure = env.clone();
-            env.borrow_mut().define_function(
-                name.clone(),
-                params.clone(),
-                body.clone(),
-                closure,
-            )?;
-            Ok(Value::Nil)
-        }
-        StmtKind::Struct { name, fields, .. } => {
-            let closure = env.clone();
-            env.borrow_mut()
-                .define_struct(name.clone(), fields.clone(), closure)?;
-            Ok(Value::Nil)
-        }
-        StmtKind::Break => {
-            if ctx.loop_depth == 0 {
-                Err(InterpreterError::InvalidOperation(
-                    "'break' used outside of a loop".to_string(),
-                ))
-            } else {
-                Err(InterpreterError::Break)
-            }
-        }
-        StmtKind::Continue => {
-            if ctx.loop_depth == 0 {
-                Err(InterpreterError::InvalidOperation(
-                    "'continue' used outside of a loop".to_string(),
-                ))
-            } else {
-                Err(InterpreterError::Continue)
-            }
-        }
+        } => eval_function_stmt(name, params, body, env),
+        StmtKind::Struct { name, fields, .. } => eval_struct_stmt(name, fields, env),
+        StmtKind::Break => eval_break_stmt(ctx),
+        StmtKind::Continue => eval_continue_stmt(ctx),
         StmtKind::Result(expr) => eval_expr_ctx(expr, env, ctx),
-        StmtKind::Return(value) => {
-            if ctx.function_depth == 0 {
-                return Err(InterpreterError::InvalidOperation(
-                    "'return' used outside of a function".to_string(),
-                ));
-            }
-            let value = match value {
-                Some(expr) => eval_expr_ctx(expr, env, ctx)?,
-                None => Value::Nil,
-            };
-            Err(InterpreterError::Return(value))
-        }
+        StmtKind::Return(value) => eval_return_stmt(value.as_ref(), env, ctx),
     }
+}
+
+#[inline(never)]
+fn eval_let_stmt(
+    name: &str,
+    value: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let value = eval_expr_ctx(value, env, ctx)?;
+    env.borrow_mut().define(name.to_string(), value)?;
+    Ok(Value::Nil)
+}
+
+#[inline(never)]
+fn eval_function_stmt(
+    name: &str,
+    params: &[String],
+    body: &Expr,
+    env: &Rc<RefCell<Environment>>,
+) -> Result<Value, InterpreterError> {
+    let closure = env.clone();
+    env.borrow_mut()
+        .define_function(name.to_string(), params.to_vec(), body.clone(), closure)?;
+    Ok(Value::Nil)
+}
+
+#[inline(never)]
+fn eval_struct_stmt(
+    name: &str,
+    fields: &[(String, Option<Expr>)],
+    env: &Rc<RefCell<Environment>>,
+) -> Result<Value, InterpreterError> {
+    let closure = env.clone();
+    env.borrow_mut()
+        .define_struct(name.to_string(), fields.to_vec(), closure)?;
+    Ok(Value::Nil)
+}
+
+#[inline(never)]
+fn eval_break_stmt(ctx: &EvalContext) -> Result<Value, InterpreterError> {
+    if ctx.loop_depth == 0 {
+        Err(InterpreterError::InvalidOperation(
+            "'break' used outside of a loop".to_string(),
+        ))
+    } else {
+        Err(InterpreterError::Break)
+    }
+}
+
+#[inline(never)]
+fn eval_continue_stmt(ctx: &EvalContext) -> Result<Value, InterpreterError> {
+    if ctx.loop_depth == 0 {
+        Err(InterpreterError::InvalidOperation(
+            "'continue' used outside of a loop".to_string(),
+        ))
+    } else {
+        Err(InterpreterError::Continue)
+    }
+}
+
+#[inline(never)]
+fn eval_return_stmt(
+    value: Option<&Expr>,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    if ctx.function_depth == 0 {
+        return Err(InterpreterError::InvalidOperation(
+            "'return' used outside of a function".to_string(),
+        ));
+    }
+    let value = match value {
+        Some(expr) => eval_expr_ctx(expr, env, ctx)?,
+        None => Value::Nil,
+    };
+    Err(InterpreterError::Return(value))
 }
 
 fn expression_error_span(expr: &Expr) -> Span {
@@ -212,16 +244,8 @@ pub(crate) fn eval_expr_ctx(
         ExprKind::String(s) => Ok(Value::String(s.clone())),
         ExprKind::Nil => Ok(Value::Nil),
         ExprKind::Parenthesized(inner) => eval_expr_ctx(inner, env, ctx),
-        ExprKind::Variable(name) => match env.borrow().get_value(name.as_str()) {
-            Some(value) => Ok(value),
-            None => Err(InterpreterError::UndefinedVariable(name.clone())),
-        },
-        ExprKind::Lambda { params, body } => Ok(Value::Function(Function::User(UserFunction {
-            name: None,
-            params: params.clone(),
-            body: body.clone(),
-            closure: env.clone(),
-        }))),
+        ExprKind::Variable(name) => eval_variable(name, env),
+        ExprKind::Lambda { params, body } => eval_lambda(params, body, env),
         ExprKind::BinaryOp { left, op, right } => eval_binary_op(left, op, right, env, ctx),
         ExprKind::UnaryOp { op, expr } => eval_unary_op(op, expr, env, ctx),
         ExprKind::FunctionCall { name, args } => eval_named_call(name, args, expr.span, env, ctx),
@@ -240,6 +264,36 @@ pub(crate) fn eval_expr_ctx(
         ExprKind::Index { object, index } => eval_index(object, index, env, ctx),
         ExprKind::GetProperty { object, property } => eval_get_property(object, property, env, ctx),
     };
+    map_expr_error(result, expr)
+}
+
+#[inline(never)]
+fn eval_variable(name: &str, env: &Rc<RefCell<Environment>>) -> Result<Value, InterpreterError> {
+    match env.borrow().get_value(name) {
+        Some(value) => Ok(value),
+        None => Err(InterpreterError::UndefinedVariable(name.to_string())),
+    }
+}
+
+#[inline(never)]
+fn eval_lambda(
+    params: &[String],
+    body: &Expr,
+    env: &Rc<RefCell<Environment>>,
+) -> Result<Value, InterpreterError> {
+    Ok(Value::Function(Function::User(UserFunction {
+        name: None,
+        params: params.to_vec(),
+        body: Box::new(body.clone()),
+        closure: env.clone(),
+    })))
+}
+
+#[inline(never)]
+fn map_expr_error(
+    result: Result<Value, InterpreterError>,
+    expr: &Expr,
+) -> Result<Value, InterpreterError> {
     match result {
         Err(error) if !is_control_flow(&error) && error.source_span().is_none() => {
             Err(error.with_span(expression_error_span(expr)))
@@ -363,25 +417,53 @@ fn eval_binary_op(
         return eval_assignment(left, right, env, ctx);
     }
     if matches!(op, TokenKind::LogicalAnd) {
-        let left_value = eval_expr_ctx(left, env, ctx)?;
-        if !left_value.is_truthy() {
-            return Ok(Value::Boolean(false));
-        }
-        let right_value = eval_expr_ctx(right, env, ctx)?;
-        return Ok(Value::Boolean(right_value.is_truthy()));
+        return eval_logical_and(left, right, env, ctx);
     }
     if matches!(op, TokenKind::LogicalOr) {
-        let left_value = eval_expr_ctx(left, env, ctx)?;
-        if left_value.is_truthy() {
-            return Ok(Value::Boolean(true));
-        }
-        let right_value = eval_expr_ctx(right, env, ctx)?;
-        return Ok(Value::Boolean(right_value.is_truthy()));
+        return eval_logical_or(left, right, env, ctx);
     }
 
     let left_value = eval_expr_ctx(left, env, ctx)?;
     let right_value = eval_expr_ctx(right, env, ctx)?;
+    apply_binary_op(op, left_value, right_value)
+}
 
+#[inline(never)]
+fn eval_logical_and(
+    left: &Expr,
+    right: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let left_value = eval_expr_ctx(left, env, ctx)?;
+    if !left_value.is_truthy() {
+        return Ok(Value::Boolean(false));
+    }
+    let right_value = eval_expr_ctx(right, env, ctx)?;
+    Ok(Value::Boolean(right_value.is_truthy()))
+}
+
+#[inline(never)]
+fn eval_logical_or(
+    left: &Expr,
+    right: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let left_value = eval_expr_ctx(left, env, ctx)?;
+    if left_value.is_truthy() {
+        return Ok(Value::Boolean(true));
+    }
+    let right_value = eval_expr_ctx(right, env, ctx)?;
+    Ok(Value::Boolean(right_value.is_truthy()))
+}
+
+#[inline(never)]
+fn apply_binary_op(
+    op: &TokenKind,
+    left_value: Value,
+    right_value: Value,
+) -> Result<Value, InterpreterError> {
     if matches!(op, TokenKind::Equal) {
         return Ok(Value::Boolean(left_value == right_value));
     }
@@ -391,17 +473,22 @@ fn eval_binary_op(
 
     match (left_value, right_value) {
         (Value::Number(l), Value::Number(r)) => eval_number_op(op, l, r),
-        (Value::String(l), Value::String(r)) => match op {
-            TokenKind::Plus => Ok(Value::String(l + &r)),
-            TokenKind::GreaterThan => Ok(Value::Boolean(l > r)),
-            TokenKind::GreaterThanOrEqual => Ok(Value::Boolean(l >= r)),
-            TokenKind::LessThan => Ok(Value::Boolean(l < r)),
-            TokenKind::LessThanOrEqual => Ok(Value::Boolean(l <= r)),
-            _ => Err(InterpreterError::InvalidOperation(format!("{op}"))),
-        },
+        (Value::String(l), Value::String(r)) => eval_string_op(op, l, r),
         _ => Err(InterpreterError::TypeMismatch(
             "Invalid operands for binary operation".to_string(),
         )),
+    }
+}
+
+#[inline(never)]
+fn eval_string_op(op: &TokenKind, l: String, r: String) -> Result<Value, InterpreterError> {
+    match op {
+        TokenKind::Plus => Ok(Value::String(l + &r)),
+        TokenKind::GreaterThan => Ok(Value::Boolean(l > r)),
+        TokenKind::GreaterThanOrEqual => Ok(Value::Boolean(l >= r)),
+        TokenKind::LessThan => Ok(Value::Boolean(l < r)),
+        TokenKind::LessThanOrEqual => Ok(Value::Boolean(l <= r)),
+        _ => Err(InterpreterError::InvalidOperation(format!("{op}"))),
     }
 }
 
@@ -426,6 +513,13 @@ fn attach_call_frame(
     }
 }
 
+enum Callable {
+    Function(Function),
+    Struct(StructDef),
+    Missing,
+    NotAFunction,
+}
+
 #[inline(never)]
 fn eval_named_call(
     name: &str,
@@ -434,33 +528,63 @@ fn eval_named_call(
     env: &Rc<RefCell<Environment>>,
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
+    let args_values = eval_arguments(args, env, ctx)?;
+    match lookup_callable(name, env) {
+        Callable::Struct(def) => {
+            let result = construct_struct(&def, args_values, ctx);
+            attach_call_frame(result, def.name.clone(), call_span)
+        }
+        Callable::Function(function) => call_function(function, args_values, env, ctx, call_span),
+        Callable::NotAFunction => Err(InterpreterError::TypeMismatch(format!(
+            "'{name}' is not callable"
+        ))),
+        Callable::Missing => Err(InterpreterError::UndefinedVariable(name.to_string())),
+    }
+}
+
+#[inline(never)]
+fn eval_arguments(
+    args: &[Expr],
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Vec<Value>, InterpreterError> {
     let mut args_values = Vec::with_capacity(args.len());
     for arg in args {
         args_values.push(eval_expr_ctx(arg, env, ctx)?);
     }
-    let binding = env.borrow().get(name);
-    match binding {
+    Ok(args_values)
+}
+
+#[inline(never)]
+fn lookup_callable(name: &str, env: &Rc<RefCell<Environment>>) -> Callable {
+    match env.borrow().get(name) {
         Some(crate::runtime::environment::value::EnvironmentValue::Struct(def)) => {
-            let result = construct_struct(&def, args_values, ctx);
-            attach_call_frame(result, def.name.clone(), call_span)
+            Callable::Struct(def)
         }
         Some(crate::runtime::environment::value::EnvironmentValue::Function(function)) => {
-            let frame_name = function_display_name(&function);
-            let result = function.call(args_values, env, ctx);
-            attach_call_frame(result, frame_name, call_span)
+            Callable::Function(function)
         }
         Some(crate::runtime::environment::value::EnvironmentValue::Variable(Value::Function(
             function,
-        ))) => {
-            let frame_name = function_display_name(&function);
-            let result = function.call(args_values, env, ctx);
-            attach_call_frame(result, frame_name, call_span)
+        ))) => Callable::Function(function),
+        Some(crate::runtime::environment::value::EnvironmentValue::Variable(_)) => {
+            Callable::NotAFunction
         }
-        Some(crate::runtime::environment::value::EnvironmentValue::Variable(_)) => Err(
-            InterpreterError::TypeMismatch(format!("'{name}' is not callable")),
-        ),
-        None => Err(InterpreterError::UndefinedVariable(name.to_string())),
+        None => Callable::Missing,
     }
+}
+
+#[inline(never)]
+fn call_function(
+    function: Function,
+    args_values: Vec<Value>,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+    call_span: Span,
+) -> Result<Value, InterpreterError> {
+    let frame_name = function_display_name(&function);
+    let result = function.call(args_values, env, ctx);
+    attach_call_frame(result, frame_name, call_span)
 }
 
 #[inline(never)]
@@ -472,16 +596,9 @@ fn eval_dynamic_call(
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
     let callee_value = eval_expr_ctx(callee, env, ctx)?;
-    let mut args_values = Vec::with_capacity(args.len());
-    for arg in args {
-        args_values.push(eval_expr_ctx(arg, env, ctx)?);
-    }
+    let args_values = eval_arguments(args, env, ctx)?;
     match callee_value {
-        Value::Function(function) => {
-            let frame_name = function_display_name(&function);
-            let result = function.call(args_values, env, ctx);
-            attach_call_frame(result, frame_name, call_span)
-        }
+        Value::Function(function) => call_function(function, args_values, env, ctx, call_span),
         other => Err(InterpreterError::TypeMismatch(format!(
             "Value of type '{}' is not callable",
             type_name(&other)
@@ -645,6 +762,7 @@ fn construct_struct_inner(
     })
 }
 
+#[inline(never)]
 fn eval_assignment(
     left: &Expr,
     right: &Expr,
@@ -652,109 +770,146 @@ fn eval_assignment(
     ctx: &mut EvalContext,
 ) -> Result<Value, InterpreterError> {
     match &left.kind {
-        ExprKind::Variable(name) => {
-            let right_value = eval_expr_ctx(right, env, ctx)?;
-            env.borrow_mut()
-                .assign(name.as_str(), right_value.clone())?;
-            Ok(right_value)
-        }
-        ExprKind::Index { object, index } => {
-            let obj_value = eval_expr_ctx(object, env, ctx)?;
-            let index_value = eval_expr_ctx(index, env, ctx)?;
-            let right_value = eval_expr_ctx(right, env, ctx)?;
-
-            match (obj_value, index_value) {
-                (Value::Array(arr), Value::Number(num)) => {
-                    let raw_idx = num.to_int();
-                    let mut arr = arr.borrow_mut();
-                    match normalize_index(raw_idx, arr.len()) {
-                        Some(idx) => {
-                            arr[idx] = right_value.clone();
-                            Ok(right_value)
-                        }
-                        None => Err(InterpreterError::InvalidOperation(format!(
-                            "Array index out of bounds: {} (length: {})",
-                            raw_idx,
-                            arr.len()
-                        ))),
-                    }
-                }
-                (Value::String(s), Value::Number(num)) => {
-                    let ExprKind::Variable(var_name) = &object.kind else {
-                        return Err(InterpreterError::InvalidOperation(
-                            "Cannot assign to string index of a temporary value".to_string(),
-                        ));
-                    };
-                    let raw_idx = num.to_int();
-                    let mut chars: Vec<char> = s.chars().collect();
-                    match normalize_index(raw_idx, chars.len()) {
-                        Some(idx) => {
-                            let new_char = right_value.to_string().chars().next();
-                            match new_char {
-                                Some(c) => {
-                                    chars[idx] = c;
-                                    let new_string: String = chars.into_iter().collect();
-                                    env.borrow_mut()
-                                        .assign(var_name, Value::String(new_string))?;
-                                    Ok(right_value)
-                                }
-                                None => Err(InterpreterError::InvalidOperation(
-                                    "Cannot assign empty value to string index".to_string(),
-                                )),
-                            }
-                        }
-                        None => Err(InterpreterError::InvalidOperation(format!(
-                            "String index out of bounds: {} (length: {})",
-                            raw_idx,
-                            chars.len()
-                        ))),
-                    }
-                }
-                (Value::Object(obj), Value::String(key)) => {
-                    obj.borrow_mut().insert(key, right_value.clone());
-                    Ok(right_value)
-                }
-                (Value::StructInstance { fields, .. }, Value::String(key)) => {
-                    let mut fields = fields.borrow_mut();
-                    if !fields.contains_key(&key) {
-                        return Err(InterpreterError::InvalidOperation(format!(
-                            "Struct property not found: {key}"
-                        )));
-                    }
-                    fields.insert(key, right_value.clone());
-                    Ok(right_value)
-                }
-                _ => Err(InterpreterError::TypeMismatch(
-                    "Index assignment requires array, string, object or struct".to_string(),
-                )),
-            }
-        }
+        ExprKind::Variable(name) => eval_variable_assignment(name, right, env, ctx),
+        ExprKind::Index { object, index } => eval_index_assignment(object, index, right, env, ctx),
         ExprKind::GetProperty { object, property } => {
-            let obj_value = eval_expr_ctx(object, env, ctx)?;
-            let right_value = eval_expr_ctx(right, env, ctx)?;
-            match obj_value {
-                Value::Object(obj) => {
-                    obj.borrow_mut()
-                        .insert(property.clone(), right_value.clone());
-                    Ok(right_value)
-                }
-                Value::StructInstance { fields, .. } => {
-                    let mut fields = fields.borrow_mut();
-                    if !fields.contains_key(property) {
-                        return Err(InterpreterError::InvalidOperation(format!(
-                            "Struct property not found: {property}"
-                        )));
-                    }
-                    fields.insert(property.clone(), right_value.clone());
-                    Ok(right_value)
-                }
-                _ => Err(InterpreterError::TypeMismatch(
-                    "Property assignment requires an object or struct".to_string(),
-                )),
-            }
+            eval_property_assignment(object, property, right, env, ctx)
         }
         _ => Err(InterpreterError::InvalidOperation(
             "Invalid assignment target".to_string(),
+        )),
+    }
+}
+
+#[inline(never)]
+fn eval_variable_assignment(
+    name: &str,
+    right: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let right_value = eval_expr_ctx(right, env, ctx)?;
+    env.borrow_mut().assign(name, right_value.clone())?;
+    Ok(right_value)
+}
+
+#[inline(never)]
+fn eval_index_assignment(
+    object: &Expr,
+    index: &Expr,
+    right: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let obj_value = eval_expr_ctx(object, env, ctx)?;
+    let index_value = eval_expr_ctx(index, env, ctx)?;
+    let right_value = eval_expr_ctx(right, env, ctx)?;
+    apply_index_assignment(object, obj_value, index_value, right_value, env)
+}
+
+#[inline(never)]
+fn apply_index_assignment(
+    object: &Expr,
+    obj_value: Value,
+    index_value: Value,
+    right_value: Value,
+    env: &Rc<RefCell<Environment>>,
+) -> Result<Value, InterpreterError> {
+    match (obj_value, index_value) {
+        (Value::Array(arr), Value::Number(num)) => {
+            let raw_idx = num.to_int();
+            let mut arr = arr.borrow_mut();
+            match normalize_index(raw_idx, arr.len()) {
+                Some(idx) => {
+                    arr[idx] = right_value.clone();
+                    Ok(right_value)
+                }
+                None => Err(InterpreterError::InvalidOperation(format!(
+                    "Array index out of bounds: {} (length: {})",
+                    raw_idx,
+                    arr.len()
+                ))),
+            }
+        }
+        (Value::String(s), Value::Number(num)) => {
+            let ExprKind::Variable(var_name) = &object.kind else {
+                return Err(InterpreterError::InvalidOperation(
+                    "Cannot assign to string index of a temporary value".to_string(),
+                ));
+            };
+            let raw_idx = num.to_int();
+            let mut chars: Vec<char> = s.chars().collect();
+            match normalize_index(raw_idx, chars.len()) {
+                Some(idx) => {
+                    let new_char = right_value.to_string().chars().next();
+                    match new_char {
+                        Some(c) => {
+                            chars[idx] = c;
+                            let new_string: String = chars.into_iter().collect();
+                            env.borrow_mut()
+                                .assign(var_name, Value::String(new_string))?;
+                            Ok(right_value)
+                        }
+                        None => Err(InterpreterError::InvalidOperation(
+                            "Cannot assign empty value to string index".to_string(),
+                        )),
+                    }
+                }
+                None => Err(InterpreterError::InvalidOperation(format!(
+                    "String index out of bounds: {} (length: {})",
+                    raw_idx,
+                    chars.len()
+                ))),
+            }
+        }
+        (Value::Object(obj), Value::String(key)) => {
+            obj.borrow_mut().insert(key, right_value.clone());
+            Ok(right_value)
+        }
+        (Value::StructInstance { fields, .. }, Value::String(key)) => {
+            let mut fields = fields.borrow_mut();
+            if !fields.contains_key(&key) {
+                return Err(InterpreterError::InvalidOperation(format!(
+                    "Struct property not found: {key}"
+                )));
+            }
+            fields.insert(key, right_value.clone());
+            Ok(right_value)
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "Index assignment requires array, string, object or struct".to_string(),
+        )),
+    }
+}
+
+#[inline(never)]
+fn eval_property_assignment(
+    object: &Expr,
+    property: &str,
+    right: &Expr,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let obj_value = eval_expr_ctx(object, env, ctx)?;
+    let right_value = eval_expr_ctx(right, env, ctx)?;
+    match obj_value {
+        Value::Object(obj) => {
+            obj.borrow_mut()
+                .insert(property.to_string(), right_value.clone());
+            Ok(right_value)
+        }
+        Value::StructInstance { fields, .. } => {
+            let mut fields = fields.borrow_mut();
+            if !fields.contains_key(property) {
+                return Err(InterpreterError::InvalidOperation(format!(
+                    "Struct property not found: {property}"
+                )));
+            }
+            fields.insert(property.to_string(), right_value.clone());
+            Ok(right_value)
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "Property assignment requires an object or struct".to_string(),
         )),
     }
 }
