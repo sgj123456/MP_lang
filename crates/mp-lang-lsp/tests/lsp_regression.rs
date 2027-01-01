@@ -2272,3 +2272,17 @@ fn code_action_removes_unused_import_with_semicolon() {
     assert_eq!(actions[0].title, "Remove unused import 'unused'");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn folding_ranges_include_multiline_comments() {
+    use mp_lang_lsp::folding::MpFoldingRanges;
+    let content = "/* first\nsecond\nthird */\nfn f() {\n    return 1\n}\n";
+    let ranges = MpFoldingRanges::new().folding_ranges(content);
+    assert_eq!(ranges.len(), 2, "{ranges:?}");
+    assert_eq!((ranges[0].start_line, ranges[0].end_line), (0, 2));
+    assert_eq!(
+        ranges[0].kind,
+        Some(tower_lsp_server::ls_types::FoldingRangeKind::Comment)
+    );
+    assert_eq!((ranges[1].start_line, ranges[1].end_line), (3, 5));
+}

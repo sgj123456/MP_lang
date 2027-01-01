@@ -92,7 +92,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### folding_range
 
-- `MpFoldingRanges::folding_ranges` 基于 token 流匹配 `{`/`}`，为跨多行的花括号区域生成 `FoldingRange`（kind 为 `Region`），按起始行与结束行排序；单行区域不折叠。
+- `MpFoldingRanges::folding_ranges` 基于 token 流匹配 `{`/`}`，为跨多行的花括号区域生成 `FoldingRange`（kind 为 `Region`），并为跨多行的块注释生成 `Comment` 折叠范围，按起始行与结束行排序；单行区域不折叠。
 - `server` 声明 `folding_range_provider` 并实现 `textDocument/foldingRange`。
 
 ### hover

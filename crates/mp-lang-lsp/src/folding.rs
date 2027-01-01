@@ -17,7 +17,22 @@ impl MpFoldingRanges {
         let mut stack: Vec<u32> = Vec::new();
         let mut ranges = Vec::new();
         for token in &document.tokens {
-            match token.kind {
+            match &token.kind {
+                TokenKind::Comment(comment) if comment.contains('\n') => {
+                    let start_line = token.span.line.saturating_sub(1) as u32;
+                    let line_count = comment.lines().count() as u32;
+                    let end_line = start_line + line_count.saturating_sub(1);
+                    if end_line > start_line {
+                        ranges.push(FoldingRange {
+                            start_line,
+                            end_line,
+                            start_character: None,
+                            end_character: None,
+                            kind: Some(FoldingRangeKind::Comment),
+                            collapsed_text: None,
+                        });
+                    }
+                }
                 TokenKind::LeftBrace => {
                     stack.push(token.span.line.saturating_sub(1) as u32);
                 }
