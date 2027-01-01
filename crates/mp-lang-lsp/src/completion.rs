@@ -688,6 +688,13 @@ fn module_export_completions(ast: &[Stmt]) -> Vec<CompletionItem> {
 
 fn import_path_prefix(before_cursor: &str) -> Option<(&str, u32)> {
     let import_index = before_cursor.rfind("import")?;
+    if before_cursor[..import_index]
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    {
+        return None;
+    }
     let after_import = &before_cursor[import_index + "import".len()..];
     let quote_index = after_import.find('"')?;
     let after_quote = &after_import[quote_index + 1..];
