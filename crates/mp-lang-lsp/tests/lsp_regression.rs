@@ -2093,6 +2093,55 @@ fn module_aliases_resolve_innermost_import_in_scope() {
 }
 
 #[test]
+fn module_member_references_ignore_imports_shadowed_in_nested_scope() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_nested_import_ref_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let a_path = dir.join("a.mp");
+    let b_path = dir.join("b.mp");
+    std::fs::write(&a_path, "let value = 1\n").unwrap();
+    std::fs::write(&b_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let a_uri = Uri::from_file_path(a_path.canonicalize().unwrap()).unwrap();
+    let b_uri = Uri::from_file_path(b_path.canonicalize().unwrap()).unwrap();
+    let content = "import \"a.mp\" as lib\nlib.value\nfn f() {\n    import \"b.mp\" as lib\n    lib.value\n}\n";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), content.to_string());
+
+    let definition = MpDefinition::new();
+    let outer_locations = definition
+        .references_workspace(content, Position::new(1, 4), &main_uri, &docs)
+        .expect("outer references");
+    let outer_a = outer_locations
+        .iter()
+        .filter(|loc| loc.uri == a_uri)
+        .count();
+    let outer_main: Vec<_> = outer_locations
+        .iter()
+        .filter(|loc| loc.uri.to_string() == main_uri)
+        .map(|loc| loc.range.start.line)
+        .collect();
+    assert_eq!(outer_a, 1, "{outer_locations:?}");
+    assert_eq!(outer_main, vec![1], "{outer_locations:?}");
+
+    let inner_locations = definition
+        .references_workspace(content, Position::new(4, 8), &main_uri, &docs)
+        .expect("inner references");
+    let inner_b = inner_locations
+        .iter()
+        .filter(|loc| loc.uri == b_uri)
+        .count();
+    let inner_main: Vec<_> = inner_locations
+        .iter()
+        .filter(|loc| loc.uri.to_string() == main_uri)
+        .map(|loc| loc.range.start.line)
+        .collect();
+    assert_eq!(inner_b, 1, "{inner_locations:?}");
+    assert_eq!(inner_main, vec![4], "{inner_locations:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn module_member_definition_ignores_shadowed_alias() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_def_shadow_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
