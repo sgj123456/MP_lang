@@ -9,12 +9,12 @@ use crate::code_actions::MpCodeActions;
 use crate::completion::MpCompleter;
 use crate::definition::MpDefinition;
 use crate::diagnostics::MpDiagnostics;
+use crate::formatting::MpFormatting;
 use crate::hover::MpHover;
 use crate::inlay_hint::MpInlayHints;
 use crate::rename::MpRename;
 use crate::signature_help::MpSignatureHelp;
 use crate::symbols::MpSymbols;
-use mp_lang_formatter::format_code;
 
 #[derive(Debug)]
 pub struct MpLanguageServer {
@@ -29,6 +29,7 @@ pub struct MpLanguageServer {
     code_actions: MpCodeActions,
     rename: MpRename,
     signature_help: MpSignatureHelp,
+    formatting: MpFormatting,
 }
 
 impl MpLanguageServer {
@@ -45,6 +46,7 @@ impl MpLanguageServer {
             code_actions: MpCodeActions::new(),
             rename: MpRename::new(),
             signature_help: MpSignatureHelp::new(),
+            formatting: MpFormatting::new(),
         }
     }
 }
@@ -73,6 +75,7 @@ impl LanguageServer for MpLanguageServer {
                 references_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 document_formatting_provider: Some(OneOf::Left(true)),
+                document_range_formatting_provider: Some(OneOf::Left(true)),
                 code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 signature_help_provider: Some(SignatureHelpOptions {
                     trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
@@ -286,22 +289,18 @@ impl LanguageServer for MpLanguageServer {
 
     async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
         let uri = params.text_document.uri.to_string();
-
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(self.formatting.document_formatting(content))
+    }
 
-        match format_code(content) {
-            Ok(formatted) => {
-                let range = Range {
-                    start: Position::new(0, 0),
-                    end: Position::new(u32::MAX, u32::MAX),
-                };
-                Ok(Some(vec![TextEdit {
-                    range,
-                    new_text: formatted,
-                }]))
-            }
-            Err(_) => Ok(None),
-        }
+    async fn range_formatting(
+        &self,
+        params: DocumentRangeFormattingParams,
+    ) -> Result<Option<Vec<TextEdit>>> {
+        let uri = params.text_document.uri.to_string();
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(self.formatting.range_formatting(content, params.range))
     }
 }

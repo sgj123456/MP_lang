@@ -5,7 +5,7 @@
 - crate：`crates/mp-lang-lsp`，`lib` 名称 `mp_lang_lsp`，二进制 `mp-lang-lsp`。
 - 依赖：`mp_lang = { path = "../mp-lang" }`、`mp-lang-formatter = { path = "../mp-lang-formatter" }`、`tower-lsp-server`、`tokio`。核心语言库不感知 LSP 与格式化器。
 - 入口 `src/main.rs`：通过 stdio 启动 `LspService::build(MpLanguageServer::new).finish()`。
-- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`hover`、`inlay_hint`、`rename`、`signature_help`、`symbols`、`shared`。
+- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`formatting`、`hover`、`inlay_hint`、`rename`、`signature_help`、`symbols`、`shared`。
 
 ## 2. 解析缓存（`shared::parse_document`）
 
@@ -111,7 +111,9 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### server
 
-- `did_change` 按顺序应用增量或全量内容变更（UTF-16 范围换算为字节偏移），`did_close` 清理诊断并解析 URI；格式化请求调用独立的 `mp_lang_formatter::format_code`。
+- `did_change` 按顺序应用增量或全量内容变更（UTF-16 范围换算为字节偏移），`did_close` 清理诊断并解析 URI。
+- `formatting` 声明 `documentFormattingProvider`，调用 `MpFormatting::document_formatting`。
+- `range_formatting` 声明 `documentRangeFormattingProvider`：按行范围截取完整行，剥离公共缩进后由 `mp_lang_formatter::format_code` 格式化并恢复缩进；选区无法独立解析时返回空结果，不产生破坏性编辑。
 - 实现 `workspace/symbol`（trait 方法名 `symbol`）跨所有打开的文档搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
 
 ## 5. 与核心库的一致性清单

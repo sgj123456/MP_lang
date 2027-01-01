@@ -298,7 +298,7 @@ MP includes full LSP implementation with:
 - **Diagnostics**: Real-time static analysis (MP001–MP016), including unreachable code and unused variables
 - **Inlay Hints**: Show variable types inline
 - **Workspace Symbols**: Search across open files
-- **Code Formatting**: Automatic code styling
+- **Code Formatting**: Automatic code styling for whole documents and selected ranges
 - **Incremental Sync**: Efficient range-based document updates
 
 Install the VS Code extension from `vscode-extension/` for the best development experience.

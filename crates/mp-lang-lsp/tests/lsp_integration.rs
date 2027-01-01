@@ -444,3 +444,58 @@ async fn incremental_document_changes_update_analysis() {
 
     request(&mut service, "shutdown", json!(null), 5).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn range_formatting_preserves_indentation_and_rejects_partial_syntax() {
+    let mut service = service_with_drained_client();
+    request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+
+    let uri = "file:///range_format.mp";
+    let source = "fn add(a,b) {\n    let result=a+b\n    return result\n}\nlet x=1+2\n";
+    open_document(&mut service, uri, source).await;
+
+    let edits = request(
+        &mut service,
+        "textDocument/rangeFormatting",
+        json!({
+            "textDocument": {"uri": uri},
+            "range": {
+                "start": {"line": 1, "character": 0},
+                "end": {"line": 3, "character": 0}
+            },
+            "options": {"tabSize": 4, "insertSpaces": true}
+        }),
+        2,
+    )
+    .await;
+    let edits = edits.as_array().unwrap();
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert_eq!(
+        edits[0]["range"]["start"],
+        json!({"line": 1, "character": 0})
+    );
+    assert_eq!(edits[0]["range"]["end"], json!({"line": 3, "character": 0}));
+    assert_eq!(
+        edits[0]["newText"].as_str(),
+        Some("    let result = a + b;\n    return result\n")
+    );
+
+    let invalid = request(
+        &mut service,
+        "textDocument/rangeFormatting",
+        json!({
+            "textDocument": {"uri": uri},
+            "range": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": 0, "character": 10}
+            },
+            "options": {"tabSize": 4, "insertSpaces": true}
+        }),
+        3,
+    )
+    .await;
+    assert!(invalid.is_null(), "partial syntax selection: {invalid}");
+
+    request(&mut service, "shutdown", json!(null), 4).await;
+}
