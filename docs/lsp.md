@@ -5,7 +5,7 @@
 - crate：`crates/mp-lang-lsp`，`lib` 名称 `mp_lang_lsp`，二进制 `mp-lang-lsp`。
 - 依赖：`mp_lang = { path = "../mp-lang" }`、`mp-lang-formatter = { path = "../mp-lang-formatter" }`、`tower-lsp-server`、`tokio`。核心语言库不感知 LSP 与格式化器。
 - 入口 `src/main.rs`：通过 stdio 启动 `LspService::build(MpLanguageServer::new).finish()`。
-- 公共模块：`MpLanguageServer`、`diagnostics`、`completion`、`definition`、`hover`、`inlay_hint`、`symbols`、`shared`。
+- 公共模块：`MpLanguageServer`、`diagnostics`、`completion`、`definition`、`hover`、`inlay_hint`、`rename`、`signature_help`、`symbols`、`shared`。
 
 ## 2. 解析缓存（`shared::parse_document`）
 
@@ -88,6 +88,12 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 - 提取顶层函数、变量、结构体 `DocumentSymbol`，范围基于 `name_range`；变量根据表达式推断 FUNCTION/ARRAY/OBJECT 等类型；Lambda/Call 识别为函数类型。
 - `workspace_symbols` 汇总所有打开文档的符号为 `SymbolInformation`，支持大小写不敏感的子串查询，按名称与 URI 排序。
+
+### signature_help
+
+- 通过 token 回溯定位光标所在最内层未闭合 `(`，跳过注释/换行并处理嵌套括号，按顶层逗号计算 `active_parameter`。
+- 从 AST 收集函数参数与结构体字段作为签名；内置函数使用 `shared::BUILTINS` 的文档首段作为标签。
+- `server` 声明 `signature_help_provider`，触发字符为 `(` 与 `,`。
 
 ### rename
 

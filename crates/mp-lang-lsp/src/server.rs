@@ -11,6 +11,7 @@ use crate::diagnostics::MpDiagnostics;
 use crate::hover::MpHover;
 use crate::inlay_hint::MpInlayHints;
 use crate::rename::MpRename;
+use crate::signature_help::MpSignatureHelp;
 use crate::symbols::MpSymbols;
 use mp_lang_formatter::format_code;
 
@@ -25,6 +26,7 @@ pub struct MpLanguageServer {
     symbols: MpSymbols,
     definition: MpDefinition,
     rename: MpRename,
+    signature_help: MpSignatureHelp,
 }
 
 impl MpLanguageServer {
@@ -39,6 +41,7 @@ impl MpLanguageServer {
             symbols: MpSymbols::new(),
             definition: MpDefinition::new(),
             rename: MpRename::new(),
+            signature_help: MpSignatureHelp::new(),
         }
     }
 }
@@ -67,6 +70,11 @@ impl LanguageServer for MpLanguageServer {
                 references_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 document_formatting_provider: Some(OneOf::Left(true)),
+                signature_help_provider: Some(SignatureHelpOptions {
+                    trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
+                    retrigger_characters: Some(vec![",".to_string()]),
+                    ..Default::default()
+                }),
                 rename_provider: Some(OneOf::Right(RenameOptions {
                     prepare_provider: Some(true),
                     work_done_progress_options: Default::default(),
@@ -199,6 +207,18 @@ impl LanguageServer for MpLanguageServer {
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
         Ok(self.definition.references(content, position, &uri))
+    }
+
+    async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .to_string();
+        let position = params.text_document_position_params.position;
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(self.signature_help.signature_help(content, position))
     }
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {

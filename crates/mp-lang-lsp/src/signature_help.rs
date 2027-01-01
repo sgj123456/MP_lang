@@ -1,0 +1,171 @@
+use std::collections::HashMap;
+
+use tower_lsp_server::ls_types::*;
+
+use crate::shared::{builtin, parse_document};
+use mp_lang::lexer::{Token, TokenKind};
+use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
+
+#[derive(Debug, Default)]
+pub struct MpSignatureHelp;
+
+impl MpSignatureHelp {
+    pub fn new() -> Self {
+        Self
+    }
+
+    pub fn signature_help(&self, content: &str, position: Position) -> Option<SignatureHelp> {
+        let document = parse_document(content);
+        let tokens: Vec<Token> = document
+            .tokens
+            .iter()
+            .filter(|token| {
+                !matches!(
+                    token.kind,
+                    TokenKind::Eof | TokenKind::Newline | TokenKind::Comment(_)
+                )
+            })
+            .cloned()
+            .collect();
+
+        let line = position.line as usize + 1;
+        let col = position.character as usize + 1;
+        let before_cursor: Vec<&Token> = tokens
+            .iter()
+            .filter(|token| {
+                token.span.line < line || (token.span.line == line && token.span.column < col)
+            })
+            .collect();
+
+        let open_index = find_open_paren(&before_cursor)?;
+        let active_parameter = count_active_parameter(&before_cursor[open_index + 1..]);
+        let callee_token = before_cursor.get(open_index.checked_sub(1)?)?;
+        let TokenKind::Identifier(name) = &callee_token.kind else {
+            return None;
+        };
+
+        if let Some(spec) = builtin(name) {
+            let label = spec
+                .doc
+                .split(" - ")
+                .next()
+                .unwrap_or(spec.name)
+                .to_string();
+            return Some(SignatureHelp {
+                signatures: vec![SignatureInformation {
+                    label,
+                    documentation: Some(Documentation::String(spec.doc.to_string())),
+                    parameters: None,
+                    active_parameter: None,
+                }],
+                active_signature: Some(0),
+                active_parameter: None,
+            });
+        }
+
+        let mut signatures = HashMap::new();
+        collect_signatures(&document.ast, &mut signatures);
+        let params = signatures.get(name)?;
+        let label = format!("{name}({})", params.join(", "));
+        let parameters = params
+            .iter()
+            .map(|param| ParameterInformation {
+                label: ParameterLabel::Simple(param.clone()),
+                documentation: None,
+            })
+            .collect();
+        let active = if active_parameter < params.len() {
+            Some(active_parameter as u32)
+        } else {
+            None
+        };
+        Some(SignatureHelp {
+            signatures: vec![SignatureInformation {
+                label,
+                documentation: None,
+                parameters: Some(parameters),
+                active_parameter: active,
+            }],
+            active_signature: Some(0),
+            active_parameter: active,
+        })
+    }
+}
+
+fn find_open_paren(tokens: &[&Token]) -> Option<usize> {
+    let mut depth = 0usize;
+    for (index, token) in tokens.iter().enumerate().rev() {
+        match token.kind {
+            TokenKind::RightParen => depth += 1,
+            TokenKind::LeftParen => {
+                if depth == 0 {
+                    return Some(index);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn count_active_parameter(tokens: &[&Token]) -> usize {
+    let mut depth = 0usize;
+    let mut active = 0usize;
+    for token in tokens {
+        match token.kind {
+            TokenKind::LeftParen | TokenKind::LeftBracket | TokenKind::LeftBrace => depth += 1,
+            TokenKind::RightParen | TokenKind::RightBracket | TokenKind::RightBrace => {
+                depth = depth.saturating_sub(1);
+            }
+            TokenKind::Comma if depth == 0 => active += 1,
+            _ => {}
+        }
+    }
+    active
+}
+
+fn collect_signatures(stmts: &[Stmt], signatures: &mut HashMap<String, Vec<String>>) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Function {
+                name, params, body, ..
+            } => {
+                signatures
+                    .entry(name.clone())
+                    .or_insert_with(|| params.clone());
+                collect_expr_signatures(body, signatures);
+            }
+            StmtKind::Struct { name, fields, .. } => {
+                signatures
+                    .entry(name.clone())
+                    .or_insert_with(|| fields.iter().map(|(field, _)| field.clone()).collect());
+                for (_, default) in fields {
+                    if let Some(expr) = default {
+                        collect_expr_signatures(expr, signatures);
+                    }
+                }
+            }
+            StmtKind::Let { value, .. } => collect_expr_signatures(value, signatures),
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                collect_expr_signatures(expr, signatures);
+            }
+            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+        }
+    }
+}
+
+fn collect_expr_signatures(expr: &Expr, signatures: &mut HashMap<String, Vec<String>>) {
+    match &expr.kind {
+        ExprKind::Lambda { params, body } => {
+            collect_expr_signatures(body, signatures);
+            let _ = params;
+        }
+        ExprKind::Block(stmts) => collect_signatures(stmts, signatures),
+        _ => {
+            for child in expr.children() {
+                collect_expr_signatures(child, signatures);
+            }
+        }
+    }
+}

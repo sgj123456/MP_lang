@@ -1,6 +1,6 @@
 use mp_lang_lsp::{
     completion::MpCompleter, diagnostics::MpDiagnostics, inlay_hint::MpInlayHints,
-    rename::MpRename, symbols::MpSymbols,
+    rename::MpRename, signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
 use tower_lsp_server::ls_types::{NumberOrString, Position};
 
@@ -494,5 +494,95 @@ fn prepare_rename_returns_range_for_bindings_only() {
                 "file:///test.mp",
             )
             .is_none()
+    );
+}
+
+#[test]
+fn signature_help_reports_functions_structs_and_builtins() {
+    let help = MpSignatureHelp::new();
+
+    let source = "fn add(a, b) { a + b };\nadd(1, ";
+    let result = help
+        .signature_help(
+            source,
+            Position {
+                line: 1,
+                character: 7,
+            },
+        )
+        .unwrap();
+    assert_eq!(result.signatures.len(), 1);
+    assert_eq!(result.signatures[0].label, "add(a, b)");
+    assert_eq!(result.active_parameter, Some(1));
+    let params: Vec<_> = result.signatures[0]
+        .parameters
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|p| match &p.label {
+            tower_lsp_server::ls_types::ParameterLabel::Simple(label) => label.clone(),
+            tower_lsp_server::ls_types::ParameterLabel::LabelOffsets(_) => panic!("offsets"),
+        })
+        .collect();
+    assert_eq!(params, vec!["a", "b"]);
+
+    let nested = "fn f(a, b) { a };\nfn g(x) { x };\nf(g(1), ";
+    let result = help
+        .signature_help(
+            nested,
+            Position {
+                line: 2,
+                character: 8,
+            },
+        )
+        .unwrap();
+    assert_eq!(result.signatures[0].label, "f(a, b)");
+    assert_eq!(result.active_parameter, Some(1));
+
+    let struct_source = "struct Point { x, y };\nPoint(";
+    let result = help
+        .signature_help(
+            struct_source,
+            Position {
+                line: 1,
+                character: 6,
+            },
+        )
+        .unwrap();
+    assert_eq!(result.signatures[0].label, "Point(x, y)");
+    assert_eq!(result.active_parameter, Some(0));
+
+    let builtin_source = "len(";
+    let result = help
+        .signature_help(
+            builtin_source,
+            Position {
+                line: 0,
+                character: 4,
+            },
+        )
+        .unwrap();
+    assert_eq!(result.signatures[0].label, "len(collection)");
+    assert!(result.signatures[0].documentation.is_some());
+
+    assert!(
+        help.signature_help(
+            "let x = 1",
+            Position {
+                line: 0,
+                character: 9,
+            },
+        )
+        .is_none()
+    );
+    assert!(
+        help.signature_help(
+            "foo(",
+            Position {
+                line: 0,
+                character: 4,
+            },
+        )
+        .is_none()
     );
 }

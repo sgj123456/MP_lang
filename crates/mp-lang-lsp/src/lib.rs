@@ -6,6 +6,7 @@ pub mod inlay_hint;
 pub mod rename;
 mod server;
 pub mod shared;
+pub mod signature_help;
 pub mod symbols;
 
 pub use server::MpLanguageServer;
