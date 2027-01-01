@@ -14,7 +14,7 @@
 | `crates/mp-lang` (`mp_lang`) | 核心语言库（纯语言能力） | `lexer`, `parser`, `runtime::eval`, `Value`, `Environment` |
 | `crates/mp-lang-formatter` (`mp_lang_formatter`) | 独立格式化器 | `format_code`, `Formatter` |
 | `crates/mp-lang-lsp` (`mp_lang_lsp`) | 独立 LSP 服务器 | `MpLanguageServer`, `diagnostics`, `completion`, `inlay_hint` 等 |
-| `crates/mp-cli` (`mp-cli`) | 命令行与 REPL | `mp` 二进制：运行文件、`--format`、REPL |
+| `crates/mp-cli` (`mp-cli`) | 命令行与 REPL | `mp` 二进制：运行文件、`--format`、REPL、`--version`、`--help` |
 | `examples/` | 示例程序 | `cargo run -p mp-cli --bin mp -- examples/01_basics.mp` |
 
 ## 架构依赖方向

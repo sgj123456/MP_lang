@@ -92,3 +92,35 @@ fn valid_program_exits_successfully() {
     assert!(output.status.success());
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "3");
 }
+
+#[test]
+fn cli_help_and_version_flags() {
+    let version = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout).trim(),
+        format!("mp {}", env!("CARGO_PKG_VERSION"))
+    );
+
+    let help = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let stdout = String::from_utf8_lossy(&help.stdout);
+    assert!(stdout.contains("Usage:"), "{stdout}");
+    assert!(stdout.contains("--format"), "{stdout}");
+    assert!(stdout.contains("--version"), "{stdout}");
+
+    let unknown = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--does-not-exist")
+        .output()
+        .unwrap();
+    assert!(!unknown.status.success());
+    let stderr = String::from_utf8_lossy(&unknown.stderr);
+    assert!(stderr.contains("unknown option"), "{stderr}");
+    assert!(stderr.contains("--help"), "{stderr}");
+}

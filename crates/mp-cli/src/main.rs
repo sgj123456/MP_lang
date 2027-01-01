@@ -12,39 +12,62 @@ use std::fs;
 use std::process::ExitCode;
 use std::rc::Rc;
 
+fn print_usage() {
+    println!(
+        "MP Language {}\n\nUsage:\n  mp                 Start the interactive REPL\n  mp <file>          Run an MP source file\n  mp --format <file> Format an MP source file (-f)\n  mp --version       Print version (-V)\n  mp --help          Print this help (-h)",
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
 
     if args.len() > 1 {
-        if args[1] == "--format" || args[1] == "-f" {
-            if args.len() > 2 {
-                let source = match fs::read_to_string(&args[2]) {
-                    Ok(source) => source,
-                    Err(error) => {
-                        eprintln!("error: {}: {error}", args[2]);
-                        return ExitCode::FAILURE;
+        match args[1].as_str() {
+            "--format" | "-f" => {
+                if args.len() > 2 {
+                    let source = match fs::read_to_string(&args[2]) {
+                        Ok(source) => source,
+                        Err(error) => {
+                            eprintln!("error: {}: {error}", args[2]);
+                            return ExitCode::FAILURE;
+                        }
+                    };
+                    match format_code(&source) {
+                        Ok(formatted) => print!("{formatted}"),
+                        Err(error) => {
+                            eprintln!("Format error:\n{error}");
+                            return ExitCode::FAILURE;
+                        }
                     }
-                };
-                match format_code(&source) {
-                    Ok(formatted) => print!("{formatted}"),
-                    Err(error) => {
-                        eprintln!("Format error:\n{error}");
-                        return ExitCode::FAILURE;
-                    }
+                } else {
+                    eprintln!("Usage: mp --format <file>");
+                    return ExitCode::FAILURE;
                 }
-            } else {
-                eprintln!("Usage: mp --format <file>");
+                return ExitCode::SUCCESS;
+            }
+            "--version" | "-V" => {
+                println!("mp {}", env!("CARGO_PKG_VERSION"));
+                return ExitCode::SUCCESS;
+            }
+            "--help" | "-h" => {
+                print_usage();
+                return ExitCode::SUCCESS;
+            }
+            option if option.starts_with('-') => {
+                eprintln!("error: unknown option '{option}'\nTry 'mp --help' for usage.");
                 return ExitCode::FAILURE;
             }
-            return ExitCode::SUCCESS;
-        }
-        return match run_file(&args[1]) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("{error}");
-                ExitCode::FAILURE
+            file => {
+                return match run_file(file) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("{error}");
+                        ExitCode::FAILURE
+                    }
+                };
             }
-        };
+        }
     }
 
     match run_repl() {
