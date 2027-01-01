@@ -297,6 +297,11 @@ impl MpCompleter {
                 "String and substring or array and item",
             ),
             "reverse" => ("value", "String or array"),
+            "map" | "filter" => ("array, function", "Array and callback function"),
+            "reduce" => (
+                "array, function, initial",
+                "Array, callback and initial accumulator",
+            ),
             _ => return Vec::new(),
         };
         let doc = builtin(func_name).map(|s| s.doc.to_string());

@@ -91,6 +91,8 @@ straightforward semantics, and includes IDE support via LSP.
 | `replace(s, old, new)` | Replace all occurrences in a string |
 | `contains(collection, value)` | Check substring or array element |
 | `reverse(x)`         | Reverse a string or array |
+| `map(array, fn)` / `filter(array, fn)` | Transform or filter array elements |
+| `reduce(array, fn, initial)` | Fold array with `fn(accumulator, item)` |
 
 ## Usage
 

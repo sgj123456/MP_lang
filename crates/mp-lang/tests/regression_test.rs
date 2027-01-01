@@ -397,6 +397,22 @@ fn string_collection_and_math_builtins_work() {
         eval_source("str(reverse([1, 2, 3]))").unwrap(),
         Value::String("[3, 2, 1]".to_string())
     );
+    assert_eq!(
+        eval_source("str(map([1, 2, 3], fn(x) x * 2))").unwrap(),
+        Value::String("[2, 4, 6]".to_string())
+    );
+    assert_eq!(
+        eval_source("str(filter([1, 2, 3, 4], fn(x) x % 2 == 0))").unwrap(),
+        Value::String("[2, 4]".to_string())
+    );
+    assert_eq!(
+        eval_source("reduce([1, 2, 3, 4], fn(acc, x) acc + x, 0)").unwrap(),
+        int(10)
+    );
+    assert_eq!(
+        eval_source("fn double(x) { return x * 2 }; str(map([3, 4], double))").unwrap(),
+        Value::String("[6, 8]".to_string())
+    );
 
     for source in [
         "slice(1, 0)",
@@ -421,6 +437,13 @@ fn string_collection_and_math_builtins_work() {
         "contains(\"a\", 1)",
         "reverse(1)",
         "trim(\"a\", \"b\")",
+        "map([1], 1)",
+        "map(1, fn(x) x)",
+        "map([1], fn(x) x + 1, 2)",
+        "filter([1], \"nope\")",
+        "reduce([1], fn(a, b) a + b)",
+        "reduce([1], 1, 0)",
+        "map([1], fn(a, b) a)",
     ] {
         assert!(eval_source(source).is_err(), "{source}");
     }

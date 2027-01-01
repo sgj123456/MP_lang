@@ -41,6 +41,9 @@ pub enum BuiltinFunction {
     Replace,
     Contains,
     Reverse,
+    Map,
+    Filter,
+    Reduce,
 }
 
 impl BuiltinFunction {
@@ -74,6 +77,9 @@ impl BuiltinFunction {
         BuiltinFunction::Replace,
         BuiltinFunction::Contains,
         BuiltinFunction::Reverse,
+        BuiltinFunction::Map,
+        BuiltinFunction::Filter,
+        BuiltinFunction::Reduce,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -106,6 +112,9 @@ impl BuiltinFunction {
             BuiltinFunction::Replace => "replace",
             BuiltinFunction::Contains => "contains",
             BuiltinFunction::Reverse => "reverse",
+            BuiltinFunction::Map => "map",
+            BuiltinFunction::Filter => "filter",
+            BuiltinFunction::Reduce => "reduce",
         }
     }
 }
@@ -588,6 +597,67 @@ fn reverse(args: Vec<Value>) -> Result<Value, InterpreterError> {
     }
 }
 
+fn map(
+    args: Vec<Value>,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    check_arity(&args, 2, "map")?;
+    let (Value::Array(array), Value::Function(function)) = (&args[0], &args[1]) else {
+        return Err(InterpreterError::TypeMismatch(
+            "map() expects an array and a function".to_string(),
+        ));
+    };
+    let items = array.borrow().clone();
+    let mut results = Vec::with_capacity(items.len());
+    for item in items {
+        results.push(function.call(vec![item], env, ctx)?);
+    }
+    Ok(Value::Array(Rc::new(RefCell::new(results))))
+}
+
+fn filter(
+    args: Vec<Value>,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    check_arity(&args, 2, "filter")?;
+    let (Value::Array(array), Value::Function(function)) = (&args[0], &args[1]) else {
+        return Err(InterpreterError::TypeMismatch(
+            "filter() expects an array and a function".to_string(),
+        ));
+    };
+    let items = array.borrow().clone();
+    let mut results = Vec::new();
+    for item in items {
+        let keep = function.call(vec![item.clone()], env, ctx)?;
+        if keep.is_truthy() {
+            results.push(item);
+        }
+    }
+    Ok(Value::Array(Rc::new(RefCell::new(results))))
+}
+
+fn reduce(
+    args: Vec<Value>,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    check_arity(&args, 3, "reduce")?;
+    let (Value::Array(array), Value::Function(function), initial) = (&args[0], &args[1], &args[2])
+    else {
+        return Err(InterpreterError::TypeMismatch(
+            "reduce() expects an array, a function and an initial value".to_string(),
+        ));
+    };
+    let items = array.borrow().clone();
+    let mut accumulator = initial.clone();
+    for item in items {
+        accumulator = function.call(vec![accumulator, item], env, ctx)?;
+    }
+    Ok(accumulator)
+}
+
 fn script_args(args: Vec<Value>, ctx: &EvalContext) -> Result<Value, InterpreterError> {
     check_arity(&args, 0, "args")?;
     let values: Vec<Value> = ctx
@@ -602,7 +672,7 @@ impl Fun for BuiltinFunction {
     fn call(
         &self,
         args: Vec<Value>,
-        _env: &Rc<RefCell<Environment>>,
+        env: &Rc<RefCell<Environment>>,
         ctx: &mut EvalContext,
     ) -> Result<Value, InterpreterError> {
         match self {
@@ -634,6 +704,9 @@ impl Fun for BuiltinFunction {
             BuiltinFunction::Replace => replace(args),
             BuiltinFunction::Contains => contains(args),
             BuiltinFunction::Reverse => reverse(args),
+            BuiltinFunction::Map => map(args, env, ctx),
+            BuiltinFunction::Filter => filter(args, env, ctx),
+            BuiltinFunction::Reduce => reduce(args, env, ctx),
         }
     }
 }

@@ -90,6 +90,8 @@ MP 是一种简单易学的动态类型编程语言。它语法简洁、语义�
 | `replace(s, old, new)` | 替换字符串中所有匹配 |
 | `contains(collection, value)` | 检查子串或数组元素是否存在 |
 | `reverse(x)` | 反转字符串或数组 |
+| `map(array, fn)` / `filter(array, fn)` | 映射或筛选数组元素 |
+| `reduce(array, fn, initial)` | 用 `fn(accumulator, item)` 归约数组 |
 
 ### 属性访问
 

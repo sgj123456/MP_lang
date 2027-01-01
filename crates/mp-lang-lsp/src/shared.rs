@@ -214,6 +214,27 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         return_type: "unknown",
         doc: "reverse(string_or_array) - Reverse a string or array",
     },
+    BuiltinSpec {
+        name: "map",
+        min_args: 2,
+        max_args: 2,
+        return_type: "array",
+        doc: "map(array, function) - Apply a function to every array element",
+    },
+    BuiltinSpec {
+        name: "filter",
+        min_args: 2,
+        max_args: 2,
+        return_type: "array",
+        doc: "filter(array, function) - Keep array elements whose predicate is truthy",
+    },
+    BuiltinSpec {
+        name: "reduce",
+        min_args: 3,
+        max_args: 3,
+        return_type: "unknown",
+        doc: "reduce(array, function, initial) - Fold an array with fn(accumulator, item)",
+    },
 ];
 
 pub fn builtin(name: &str) -> Option<&'static BuiltinSpec> {
