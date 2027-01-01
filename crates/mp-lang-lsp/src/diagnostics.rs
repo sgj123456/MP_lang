@@ -544,6 +544,9 @@ impl StaticAnalyzer {
 
     fn report_unused(&mut self, candidates: HashMap<String, Option<Span>>) {
         for (name, span) in candidates {
+            if name.starts_with('_') {
+                continue;
+            }
             if let Some(span) = span {
                 self.unused_diagnostics.push(self.diagnostic(
                     span,

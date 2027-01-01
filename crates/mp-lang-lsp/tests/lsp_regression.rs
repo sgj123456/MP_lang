@@ -1,7 +1,7 @@
 use mp_lang_lsp::{
-    completion::MpCompleter, definition::MpDefinition, diagnostics::MpDiagnostics,
-    inlay_hint::MpInlayHints, rename::MpRename, signature_help::MpSignatureHelp,
-    symbols::MpSymbols,
+    code_actions::MpCodeActions, completion::MpCompleter, definition::MpDefinition,
+    diagnostics::MpDiagnostics, inlay_hint::MpInlayHints, rename::MpRename,
+    signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
 use tower_lsp_server::ls_types::{NumberOrString, Position};
 
@@ -680,5 +680,58 @@ fn completion_suggests_properties_after_dot() {
         items
             .iter()
             .all(|i| i.kind == Some(tower_lsp_server::ls_types::CompletionItemKind::FIELD))
+    );
+}
+
+#[test]
+fn code_action_prefixes_unused_variable_with_underscore() {
+    let diagnostics = MpDiagnostics::new();
+    let code_actions = MpCodeActions::new();
+    let source = "let unused = 1;";
+    let (items, _) = diagnostics.analyze(source);
+    let actions = code_actions.code_actions(source, "file:///test.mp", &items);
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert!(
+        actions[0].title.contains("unused"),
+        "{:?}",
+        actions[0].title
+    );
+    assert_eq!(
+        actions[0].kind,
+        Some(tower_lsp_server::ls_types::CodeActionKind::QUICKFIX)
+    );
+    let edits: Vec<_> = actions[0]
+        .edit
+        .as_ref()
+        .unwrap()
+        .changes
+        .as_ref()
+        .unwrap()
+        .values()
+        .flatten()
+        .collect();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].new_text, "_unused");
+    assert_eq!(
+        edits[0].range.start,
+        Position {
+            line: 0,
+            character: 4
+        }
+    );
+
+    let source = "let used = 1; print(used);";
+    let (items, _) = diagnostics.analyze(source);
+    assert!(
+        code_actions
+            .code_actions(source, "file:///test.mp", &items)
+            .is_empty()
+    );
+    let source = "let _ignored = 1;";
+    let (items, _) = diagnostics.analyze(source);
+    assert!(
+        code_actions
+            .code_actions(source, "file:///test.mp", &items)
+            .is_empty()
     );
 }

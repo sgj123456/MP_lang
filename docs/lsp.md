@@ -5,7 +5,7 @@
 - crate：`crates/mp-lang-lsp`，`lib` 名称 `mp_lang_lsp`，二进制 `mp-lang-lsp`。
 - 依赖：`mp_lang = { path = "../mp-lang" }`、`mp-lang-formatter = { path = "../mp-lang-formatter" }`、`tower-lsp-server`、`tokio`。核心语言库不感知 LSP 与格式化器。
 - 入口 `src/main.rs`：通过 stdio 启动 `LspService::build(MpLanguageServer::new).finish()`。
-- 公共模块：`MpLanguageServer`、`diagnostics`、`completion`、`definition`、`hover`、`inlay_hint`、`rename`、`signature_help`、`symbols`、`shared`。
+- 公共模块：`MpLanguageServer`、`diagnostics`、`code_actions`、`completion`、`definition`、`hover`、`inlay_hint`、`rename`、`signature_help`、`symbols`、`shared`。
 
 ## 2. 解析缓存（`shared::parse_document`）
 
@@ -58,7 +58,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 | `MP013` | ERROR | 函数外 `return` |
 | `MP014` | ERROR | 结构体缺少必填字段 |
 | `MP015` | WARNING | 控制流语句之后的不可达代码（每段只报告一次） |
-| `MP016` | WARNING | 声明后从未使用的 `let` 变量（参数不报告） |
+| `MP016` | WARNING | 声明后从未使用的 `let` 变量（参数与 `_` 开头的变量不报告） |
 
 （`MP010` 当前未使用。）
 
@@ -96,6 +96,11 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - 通过 token 回溯定位光标所在最内层未闭合 `(`，跳过注释/换行并处理嵌套括号，按顶层逗号计算 `active_parameter`。
 - 从 AST 收集函数参数与结构体字段作为签名；内置函数使用 `shared::BUILTINS` 的文档首段作为标签。
 - `server` 声明 `signature_help_provider`，触发字符为 `(` 与 `,`。
+
+### code_actions
+
+- `MP016` 未使用 `let` 变量（名称不以 `_` 开头）提供 `QUICKFIX`：使用作用域感知 `rename` 将变量及引用统一改为 `_<name>`，并作为 preferred action。
+- `server` 声明 `code_action_provider`，按请求 range 重叠行筛选诊断后返回 `CodeAction`。
 
 ### rename
 

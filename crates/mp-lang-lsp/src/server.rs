@@ -5,6 +5,7 @@ use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer};
 
+use crate::code_actions::MpCodeActions;
 use crate::completion::MpCompleter;
 use crate::definition::MpDefinition;
 use crate::diagnostics::MpDiagnostics;
@@ -25,6 +26,7 @@ pub struct MpLanguageServer {
     inlay_hints: MpInlayHints,
     symbols: MpSymbols,
     definition: MpDefinition,
+    code_actions: MpCodeActions,
     rename: MpRename,
     signature_help: MpSignatureHelp,
 }
@@ -40,6 +42,7 @@ impl MpLanguageServer {
             inlay_hints: MpInlayHints::new(),
             symbols: MpSymbols::new(),
             definition: MpDefinition::new(),
+            code_actions: MpCodeActions::new(),
             rename: MpRename::new(),
             signature_help: MpSignatureHelp::new(),
         }
@@ -70,6 +73,7 @@ impl LanguageServer for MpLanguageServer {
                 references_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
                 document_formatting_provider: Some(OneOf::Left(true)),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 signature_help_provider: Some(SignatureHelpOptions {
                     trigger_characters: Some(vec!["(".to_string(), ",".to_string()]),
                     retrigger_characters: Some(vec![",".to_string()]),
@@ -209,6 +213,27 @@ impl LanguageServer for MpLanguageServer {
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
         Ok(self.definition.references(content, position, &uri))
+    }
+
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        let uri = params.text_document.uri.to_string();
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        let (diagnostics, _) = self.diagnostics.analyze(content);
+        let range = params.range;
+        let relevant: Vec<Diagnostic> = diagnostics
+            .into_iter()
+            .filter(|d| {
+                d.range.start.line <= range.end.line && d.range.end.line >= range.start.line
+            })
+            .collect();
+        let actions = self.code_actions.code_actions(content, &uri, &relevant);
+        Ok(Some(
+            actions
+                .into_iter()
+                .map(CodeActionOrCommand::CodeAction)
+                .collect(),
+        ))
     }
 
     async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
