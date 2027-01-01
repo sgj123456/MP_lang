@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { LanguageClient, TransportKind, State, type StateChangeEvent } from 'vscode-languageclient/node';
+import { LanguageClient, TransportKind, State, Trace, type StateChangeEvent } from 'vscode-languageclient/node';
 
 let client: LanguageClient | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
@@ -19,8 +19,38 @@ export function activate(context: vscode.ExtensionContext) {
         vscode.commands.registerCommand('mp-lang.show-status', showStatus)
     );
     
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeConfiguration(event => {
+            if (event.affectsConfiguration('mp-lang.lsp.server')) {
+                void restartServer();
+            } else if (event.affectsConfiguration('mp-lang.trace.server')) {
+                void applyTraceLevel();
+            }
+        })
+    );
+
     // 启动 LSP 服务器
     startServer();
+}
+
+async function applyTraceLevel() {
+    if (!client || client.state !== State.Running) {
+        return;
+    }
+    const setting = vscode.workspace
+        .getConfiguration('mp-lang')
+        .get<string>('trace.server', 'off');
+    const trace = setting === 'messages'
+        ? Trace.Messages
+        : setting === 'verbose'
+            ? Trace.Verbose
+            : Trace.Off;
+    try {
+        await client.setTrace(trace);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        outputChannel?.appendLine(`⚠️ 设置追踪级别失败：${message}`);
+    }
 }
 
 /**
@@ -86,6 +116,7 @@ async function startServer() {
         
         // 启动客户端
         await client.start();
+        await applyTraceLevel();
         outputChannel.appendLine('✨ MP Language LSP 服务器启动成功！');
         
         // 显示通知
