@@ -87,6 +87,8 @@ impl LanguageServer for MpLanguageServer {
                         ":".to_string(),
                         "(".to_string(),
                         ",".to_string(),
+                        "\"".to_string(),
+                        "[".to_string(),
                     ]),
                     ..Default::default()
                 }),
