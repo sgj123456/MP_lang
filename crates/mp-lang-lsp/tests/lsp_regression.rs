@@ -2102,6 +2102,17 @@ fn hover_ignores_module_origin_for_expression_body_param_shadowing() {
 }
 
 #[test]
+fn hover_does_not_describe_builtin_for_shadowed_local() {
+    let content = "let print = 1\nprint(1)\n";
+    let hover = MpHover::new()
+        .hover(content, Position::new(1, 0))
+        .expect("hover");
+    let text = format!("{:?}", hover.contents);
+    assert!(text.contains("**print**"), "{text}");
+    assert!(!text.contains("Print values"), "{text}");
+}
+
+#[test]
 fn module_aliases_resolve_innermost_import_in_scope() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_scoped_import_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

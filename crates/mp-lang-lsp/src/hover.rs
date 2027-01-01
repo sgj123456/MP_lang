@@ -68,7 +68,7 @@ impl MpHover {
         let text = match &token.kind {
             TokenKind::Identifier(name) => {
                 let shadowed = visible_local_bindings(ast, token_position).contains(name);
-                if let Some(spec) = builtin(name) {
+                if !shadowed && let Some(spec) = builtin(name) {
                     format!("**{}**\n\n{}", name, spec.doc)
                 } else if !shadowed
                     && let Some(path) = find_import_path_for_alias_at(ast, name, token_position)
