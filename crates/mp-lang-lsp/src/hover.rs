@@ -67,6 +67,7 @@ impl MpHover {
                     format!("**{}**\n\n{}", name, spec.doc)
                 } else if let Some(path) =
                     import_path_for_alias(ast, token.span.line, token.span.column)
+                        .or_else(|| find_import_path_for_alias(ast, name))
                 {
                     format!("**{name}** - Module imported from `{path}`")
                 } else if let Some(receiver) =

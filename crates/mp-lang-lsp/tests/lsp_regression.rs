@@ -996,14 +996,16 @@ fn hover_describes_import_keywords_and_module_aliases() {
     };
     assert!(text.contains("import"), "{text}");
 
-    let alias = hover.hover(content, Position::new(0, 19)).unwrap();
-    let tower_lsp_server::ls_types::HoverContents::Scalar(
-        tower_lsp_server::ls_types::MarkedString::String(text),
-    ) = alias.contents
-    else {
-        panic!("expected scalar hover");
-    };
-    assert!(text.contains("lib.mp"), "{text}");
+    for position in [Position::new(0, 19), Position::new(1, 0)] {
+        let alias = hover.hover(content, position).unwrap();
+        let tower_lsp_server::ls_types::HoverContents::Scalar(
+            tower_lsp_server::ls_types::MarkedString::String(text),
+        ) = alias.contents
+        else {
+            panic!("expected scalar hover");
+        };
+        assert!(text.contains("lib.mp"), "{text}");
+    }
 }
 
 #[test]
