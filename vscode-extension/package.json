@@ -14,7 +14,8 @@
   ],
   "main": "./out/extension.js",
   "activationEvents": [
-    "workspaceContains:**/*.mp"
+    "workspaceContains:**/*.mp",
+    "onLanguage:mp"
   ],
   "contributes": {
     "languages": [
@@ -45,7 +46,7 @@
         "mp-lang.lsp.server": {
           "type": "string",
           "default": "",
-          "description": "MP Language LSP 服务器可执行文件路径（留空则使用环境变量中的 mp-lang-lsp）"
+          "description": "MP Language LSP 服务器可执行文件路径（留空则使用 PATH 中的 mp-lang-lsp）"
         },
         "mp-lang.trace.server": {
           "type": "string",

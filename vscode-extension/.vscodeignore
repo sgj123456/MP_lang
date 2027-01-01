@@ -1,0 +1,5 @@
+src/**
+tsconfig.json
+package-lock.json
+.vscodeignore
+out/**/*.map
