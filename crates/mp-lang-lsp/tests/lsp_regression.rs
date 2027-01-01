@@ -3,7 +3,10 @@ use mp_lang_lsp::{
     diagnostics::MpDiagnostics, hover::MpHover, inlay_hint::MpInlayHints, rename::MpRename,
     signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
-use tower_lsp_server::ls_types::{CompletionTextEdit, NumberOrString, Position, Uri};
+use tower_lsp_server::ls_types::{
+    CompletionTextEdit, DocumentChangeOperation, DocumentChanges, NumberOrString, Position,
+    ResourceOp, Uri,
+};
 
 #[test]
 fn diagnostics_do_not_duplicate_lexer_errors() {
@@ -1632,5 +1635,43 @@ fn code_action_fixes_misspelled_module_export() {
     assert_eq!(edits[0].new_text, "greet");
     assert_eq!(edits[0].range.start, Position::new(1, 12));
     assert_eq!(edits[0].range.end, Position::new(1, 16));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn code_action_creates_missing_import_module() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_create_mod_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let main_path = dir.join("main.mp");
+    let content = "import \"missing.mp\" as lib\nlet x = lib.missing\n";
+    std::fs::write(&main_path, content).unwrap();
+    let main_uri = Uri::from_file_path(main_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&main_uri));
+    let missing = diagnostics
+        .iter()
+        .find(|d| d.code == Some(NumberOrString::String("MP017".to_string())))
+        .unwrap();
+    let actions = MpCodeActions::new().code_actions_with_documents(
+        content,
+        &main_uri,
+        std::slice::from_ref(missing),
+        &std::collections::HashMap::new(),
+    );
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].title, "Create module \"missing.mp\"");
+    let Some(DocumentChanges::Operations(operations)) =
+        actions[0].edit.as_ref().unwrap().document_changes.as_ref()
+    else {
+        panic!("expected create file operation");
+    };
+    let DocumentChangeOperation::Op(ResourceOp::Create(create)) = &operations[0] else {
+        panic!("expected create operation");
+    };
+    assert_eq!(
+        create.uri,
+        Uri::from_file_path(dir.canonicalize().unwrap().join("missing.mp")).unwrap()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 
 use tower_lsp_server::ls_types::*;
 
@@ -45,6 +46,19 @@ impl MpCodeActions {
                 if let Some(edit) = unreachable_edit_for(content, uri, diagnostic) {
                     actions.push(CodeAction {
                         title: "Remove unreachable code".to_string(),
+                        kind: Some(CodeActionKind::QUICKFIX),
+                        diagnostics: Some(vec![diagnostic.clone()]),
+                        edit: Some(edit),
+                        is_preferred: Some(true),
+                        ..Default::default()
+                    });
+                }
+                continue;
+            }
+            if code == "MP017" {
+                if let Some((title, edit)) = missing_module_edit(uri, diagnostic, &document) {
+                    actions.push(CodeAction {
+                        title,
                         kind: Some(CodeActionKind::QUICKFIX),
                         diagnostics: Some(vec![diagnostic.clone()]),
                         edit: Some(edit),
@@ -102,6 +116,63 @@ impl MpCodeActions {
         }
         actions
     }
+}
+
+fn missing_module_edit(
+    uri: &str,
+    diagnostic: &Diagnostic,
+    document: &crate::shared::ParsedDocument,
+) -> Option<(String, WorkspaceEdit)> {
+    let line = diagnostic.range.start.line as usize + 1;
+    let col = diagnostic.range.start.character as usize + 1;
+    let token = document
+        .tokens
+        .iter()
+        .find(|token| token.span.line == line && token.span.column == col)?;
+    let TokenKind::String(path) = &token.kind else {
+        return None;
+    };
+    let source_uri: tower_lsp_server::ls_types::Uri = uri.parse().ok()?;
+    let source_path = source_uri.to_file_path()?;
+    let base = source_path.parent()?;
+    let requested = Path::new(path);
+    let candidate = if requested.is_absolute() {
+        requested.to_path_buf()
+    } else {
+        base.join(requested)
+    };
+    let target = normalize_path(&candidate);
+    if target.exists() || !target.parent()?.is_dir() {
+        return None;
+    }
+    let target_uri = tower_lsp_server::ls_types::Uri::from_file_path(&target)?;
+    Some((
+        format!("Create module \"{path}\""),
+        WorkspaceEdit {
+            document_changes: Some(DocumentChanges::Operations(vec![
+                DocumentChangeOperation::Op(ResourceOp::Create(CreateFile {
+                    uri: target_uri,
+                    options: None,
+                    annotation_id: None,
+                })),
+            ])),
+            ..Default::default()
+        },
+    ))
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normalized.pop();
+            }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    normalized
 }
 
 fn member_typo_edit(
