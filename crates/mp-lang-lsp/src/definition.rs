@@ -4,7 +4,10 @@ use std::str::FromStr;
 use tower_lsp_server::ls_types::*;
 
 use crate::rename::MpRename;
-use crate::shared::{is_builtin_function, name_range, parse_document, resolve_import_path};
+use crate::shared::{
+    find_import_path_for_alias, is_builtin_function, name_range, parse_document,
+    resolve_import_path,
+};
 use crate::symbols::MpSymbols;
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -39,6 +42,12 @@ impl MpDefinition {
         let col = position.character as usize + 1;
         if let Some(path) = find_import_path_at(tokens, line, col) {
             return import_definition(&path, uri);
+        }
+        if let Some((receiver, member)) = find_import_member_at(tokens, line, col)
+            && let Some(import_path) = find_import_path_for_alias(&document.ast, &receiver)
+            && let Some(definition) = module_member_definition(&import_path, &member, uri)
+        {
+            return Some(definition);
         }
         let target_name = self.find_identifier_at(tokens, line, col)?;
 
@@ -302,5 +311,61 @@ fn import_definition(path: &str, uri: &str) -> Option<GotoDefinitionResponse> {
     Some(GotoDefinitionResponse::Scalar(Location {
         uri: target,
         range: Range::new(Position::new(0, 0), Position::new(0, 0)),
+    }))
+}
+
+fn find_import_member_at(
+    tokens: &[mp_lang::lexer::Token],
+    line: usize,
+    col: usize,
+) -> Option<(String, String)> {
+    let ignored = |kind: &TokenKind| matches!(kind, TokenKind::Comment(_) | TokenKind::Newline);
+    for (index, token) in tokens.iter().enumerate() {
+        let width = token.width();
+        if token.span.line != line
+            || col < token.span.column
+            || col >= token.span.column.saturating_add(width)
+        {
+            continue;
+        }
+        let TokenKind::Identifier(member) = &token.kind else {
+            continue;
+        };
+        let mut previous = tokens[..index].iter().rev().filter(|t| !ignored(&t.kind));
+        let dot = previous.next()?;
+        if !matches!(dot.kind, TokenKind::Dot | TokenKind::Colon) {
+            continue;
+        }
+        let receiver_token = previous.next()?;
+        let TokenKind::Identifier(receiver) = &receiver_token.kind else {
+            continue;
+        };
+        return Some((receiver.clone(), member.clone()));
+    }
+    None
+}
+
+fn module_member_definition(
+    import_path: &str,
+    member: &str,
+    uri: &str,
+) -> Option<GotoDefinitionResponse> {
+    let canonical = resolve_import_path(import_path, uri)?;
+    let source = std::fs::read_to_string(&canonical).ok()?;
+    let document = parse_document(&source);
+    if !document.lexer_errors.is_empty() {
+        return None;
+    }
+    let mut symbols = HashMap::new();
+    collect_stmt_definitions(&document.ast, &mut symbols);
+    let span = symbols
+        .get(member)?
+        .iter()
+        .copied()
+        .min_by_key(|span| (span.line, span.column))?;
+    let target_uri = Uri::from_file_path(canonical)?;
+    Some(GotoDefinitionResponse::Scalar(Location {
+        uri: target_uri,
+        range: name_range(span, member),
     }))
 }

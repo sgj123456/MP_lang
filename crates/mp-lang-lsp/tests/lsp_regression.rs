@@ -1150,3 +1150,32 @@ fn signature_help_works_for_qualified_module_functions() {
     assert_eq!(help.active_parameter, Some(0));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn goto_definition_resolves_module_member_access() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_member_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(
+        &module_path,
+        "let value = 1\nfn greet(name) { return name }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap()).unwrap();
+    let content = "import \"lib.mp\" as lib\nlib.greet(\"mp\")";
+
+    let definition = MpDefinition::new();
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(content, Position::new(1, 4), &uri)
+    else {
+        panic!("expected module member definition");
+    };
+    assert_eq!(location.uri, module_uri);
+    assert_eq!(
+        (location.range.start.line, location.range.start.character),
+        (1, 3)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

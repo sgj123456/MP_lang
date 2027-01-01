@@ -75,7 +75,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### definition / references
 
 - `goto_definition_workspace` 先在当前文档解析，未命中时按同名在其它打开文档的声明符号中查找，供 `server` 的 `textDocument/definition` 使用。
-- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义；`import ... as alias` 的定义位于别名声明的 `alias_span`；光标位于 `import "path"` 的路径字符串上时，相对当前文件路径解析并跳转到对应的模块文件（仅文件存在且源 URI 为 `file://` 时生效）。
+- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义；`import ... as alias` 的定义位于别名声明的 `alias_span`；光标位于 `import "path"` 的路径字符串上时，相对当前文件路径解析并跳转到对应的模块文件（仅文件存在且源 URI 为 `file://` 时生效）；光标位于 `alias.member` 的成员名上时，解析模块文件并跳转到其顶层定义位置。
 - `references_workspace` 使用与 rename 相同的 AST 作用域索引：顶层绑定在打开文档间视为 workspace 全局符号，跨文档收集定义与未解析引用；局部遮蔽的引用不会被混入，范围使用 UTF-16 `name_range`。
 
 ### hover
