@@ -67,7 +67,9 @@ impl MpDefinition {
         }
         let target_name = self.find_identifier_at(tokens, line, col)?;
 
-        if is_builtin_function(&target_name) {
+        if is_builtin_function(&target_name)
+            && !visible_local_bindings(&document.ast, position).contains(&target_name)
+        {
             return None;
         }
 

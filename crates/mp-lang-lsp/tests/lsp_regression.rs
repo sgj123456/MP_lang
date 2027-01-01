@@ -2234,6 +2234,32 @@ fn completion_module_exports_inside_closed_string_index() {
 }
 
 #[test]
+fn goto_definition_resolves_locals_shadowing_builtins() {
+    let definition = MpDefinition::new();
+    let top = "let print = 1\nprint\n";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(top, Position::new(1, 2), "file:///main.mp")
+    else {
+        panic!("expected shadowed top-level definition");
+    };
+    assert_eq!(location.range.start, Position::new(0, 4));
+
+    let nested = "fn f() {\n    let len = 1\n    len\n}\n";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(nested, Position::new(2, 5), "file:///main.mp")
+    else {
+        panic!("expected shadowed nested definition");
+    };
+    assert_eq!(location.range.start, Position::new(1, 8));
+
+    assert!(
+        definition
+            .goto_definition("print(1)", Position::new(0, 2), "file:///main.mp")
+            .is_none()
+    );
+}
+
+#[test]
 fn module_member_definition_ignores_shadowed_alias() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_def_shadow_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
