@@ -73,9 +73,8 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### definition / references
 
 - `goto_definition_workspace` 先在当前文档解析，未命中时按同名在其它打开文档的声明符号中查找，供 `server` 的 `textDocument/definition` 使用。
-
 - 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义。
-- 引用搜索基于 token 的 `Identifier`，范围使用 `name_range`。
+- `references_workspace` 使用与 rename 相同的 AST 作用域索引：顶层绑定在打开文档间视为 workspace 全局符号，跨文档收集定义与未解析引用；局部遮蔽的引用不会被混入，范围使用 UTF-16 `name_range`。
 
 ### hover
 
@@ -106,6 +105,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### rename
 
 - `rename`/`prepare_rename` 基于 AST 做词法作用域解析：顶层 `fn`/`struct` 预先提升，`let`、函数参数、块与 Lambda 作用域内的遮蔽互不串联。
+- `server` 使用 `rename_workspace`/`prepare_rename_workspace`：局部绑定只改写当前文档；顶层绑定在不同文档中同名时逐文档收集顶层定义与未解析引用，合并到多 URI 的 `WorkspaceEdit`；从其它文档的未解析引用发起重命名同样解析到 workspace 顶层定义。
 - 只重命名可解析的变量/函数/结构体绑定及其引用；内置函数、对象/结构体字段名和属性名不会被改写；Lambda 参数目前仅作为遮蔽绑定，不可重命名。
 - 校验新名称必须为合法单个标识符，返回基于 UTF-16 `name_range` 的 `WorkspaceEdit`；解析存在错误时拒绝重命名。
 

@@ -213,7 +213,9 @@ impl LanguageServer for MpLanguageServer {
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
-        Ok(self.definition.references(content, position, &uri))
+        Ok(self
+            .definition
+            .references_workspace(content, position, &uri, &docs))
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
@@ -256,7 +258,7 @@ impl LanguageServer for MpLanguageServer {
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
         Ok(self
             .rename
-            .rename(content, position, &params.new_name, &uri))
+            .rename_workspace(content, position, &params.new_name, &uri, &docs))
     }
 
     async fn prepare_rename(
@@ -267,7 +269,9 @@ impl LanguageServer for MpLanguageServer {
         let position = params.position;
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
-        Ok(self.rename.prepare_rename(content, position, &uri))
+        Ok(self
+            .rename
+            .prepare_rename_workspace(content, position, &uri, &docs))
     }
 
     async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {

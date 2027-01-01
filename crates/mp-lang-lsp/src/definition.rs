@@ -3,6 +3,7 @@ use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
 
+use crate::rename::MpRename;
 use crate::shared::{is_builtin_function, name_range, parse_document};
 use crate::symbols::MpSymbols;
 use mp_lang::lexer::{Span, TokenKind};
@@ -131,6 +132,34 @@ impl MpDefinition {
             })
             .collect();
 
+        if locations.is_empty() {
+            None
+        } else {
+            Some(locations)
+        }
+    }
+
+    /// Scope-aware references that also follow workspace-global top-level
+    /// symbols and unresolved references across open documents.
+    pub fn references_workspace(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<Vec<Location>> {
+        let (name, occurrences) =
+            MpRename::new().workspace_occurrences(content, position, uri, documents)?;
+        let locations: Vec<Location> = occurrences
+            .into_iter()
+            .filter_map(|occurrence| {
+                let uri = Uri::from_str(&occurrence.uri).ok()?;
+                Some(Location {
+                    uri,
+                    range: name_range(occurrence.span, &name),
+                })
+            })
+            .collect();
         if locations.is_empty() {
             None
         } else {

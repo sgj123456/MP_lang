@@ -11,6 +11,7 @@ use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 struct Binding {
     name: String,
     renameable: bool,
+    global: bool,
     occurrences: Vec<Span>,
 }
 
@@ -18,6 +19,14 @@ struct Binding {
 struct RenameIndex {
     bindings: Vec<Binding>,
     spans: HashMap<(usize, usize), usize>,
+    free_references: HashMap<String, Vec<Span>>,
+}
+
+/// A reference to a symbol located in a specific document URI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceOccurrence {
+    pub uri: String,
+    pub span: Span,
 }
 
 type Scope = HashMap<String, usize>;
@@ -92,6 +101,179 @@ impl MpRename {
             ..Default::default()
         })
     }
+
+    pub fn prepare_rename_workspace(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<PrepareRenameResponse> {
+        let (name, _) = self.workspace_occurrences(content, position, uri, documents)?;
+        let document = parse_document(content);
+        let token = identifier_token_at(&document.tokens, position)?;
+        Some(PrepareRenameResponse::Range(name_range(token.span, &name)))
+    }
+
+    /// Resolve the symbol at `position` to every occurrence across open
+    /// documents. Top-level bindings are workspace-global: definitions in
+    /// other documents with the same name and unresolved references in any
+    /// document are included, while locally shadowed references are not.
+    pub fn workspace_occurrences(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<(String, Vec<WorkspaceOccurrence>)> {
+        let index = build_index(content)?;
+        let document = parse_document(content);
+        let token = identifier_token_at(&document.tokens, position)?;
+        let TokenKind::Identifier(name) = &token.kind else {
+            return None;
+        };
+        let key = (token.span.line, token.span.column);
+        if let Some(&id) = index.spans.get(&key) {
+            let binding = &index.bindings[id];
+            if !binding.renameable || binding.occurrences.is_empty() {
+                return None;
+            }
+            if binding.global {
+                let occurrences = collect_global_occurrences(name, uri, content, documents)?;
+                return Some((name.clone(), occurrences));
+            }
+            let occurrences = binding
+                .occurrences
+                .iter()
+                .map(|span| WorkspaceOccurrence {
+                    uri: uri.to_string(),
+                    span: *span,
+                })
+                .collect();
+            return Some((name.clone(), occurrences));
+        }
+        if !index
+            .free_references
+            .get(name)
+            .is_some_and(|spans| spans.contains(&token.span))
+        {
+            return None;
+        }
+        let occurrences = collect_global_occurrences(name, uri, content, documents)?;
+        Some((name.clone(), occurrences))
+    }
+
+    pub fn rename_workspace(
+        &self,
+        content: &str,
+        position: Position,
+        new_name: &str,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<WorkspaceEdit> {
+        if !is_valid_identifier(new_name) {
+            return None;
+        }
+        let (name, occurrences) = self.workspace_occurrences(content, position, uri, documents)?;
+        let mut grouped: HashMap<String, Vec<Span>> = HashMap::new();
+        for occurrence in occurrences {
+            grouped
+                .entry(occurrence.uri)
+                .or_default()
+                .push(occurrence.span);
+        }
+        let mut changes = HashMap::new();
+        for (doc_uri, mut spans) in grouped {
+            let Ok(parsed_uri) = Uri::from_str(&doc_uri) else {
+                continue;
+            };
+            spans.sort_by_key(|span| (span.line, span.column));
+            spans.dedup_by_key(|span| (span.line, span.column));
+            let edits = spans
+                .into_iter()
+                .map(|span| TextEdit {
+                    range: name_range(span, &name),
+                    new_text: new_name.to_string(),
+                })
+                .collect();
+            changes.insert(parsed_uri, edits);
+        }
+        if changes.is_empty() {
+            return None;
+        }
+        Some(WorkspaceEdit {
+            changes: Some(changes),
+            ..Default::default()
+        })
+    }
+}
+
+fn collect_global_occurrences(
+    name: &str,
+    home_uri: &str,
+    home_content: &str,
+    documents: &HashMap<String, String>,
+) -> Option<Vec<WorkspaceOccurrence>> {
+    let mut occurrences = Vec::new();
+    let mut found_definition = false;
+    let mut included_home = false;
+    for (uri, content) in documents {
+        let content = if uri == home_uri {
+            included_home = true;
+            home_content
+        } else {
+            content.as_str()
+        };
+        collect_global_from_document(uri, content, name, &mut occurrences, &mut found_definition);
+    }
+    if !included_home {
+        collect_global_from_document(
+            home_uri,
+            home_content,
+            name,
+            &mut occurrences,
+            &mut found_definition,
+        );
+    }
+    if !found_definition || occurrences.is_empty() {
+        return None;
+    }
+    occurrences.sort_by(|a, b| {
+        a.uri
+            .cmp(&b.uri)
+            .then_with(|| (a.span.line, a.span.column).cmp(&(b.span.line, b.span.column)))
+    });
+    occurrences.dedup_by(|a, b| a.uri == b.uri && a.span == b.span);
+    Some(occurrences)
+}
+
+fn collect_global_from_document(
+    uri: &str,
+    content: &str,
+    name: &str,
+    occurrences: &mut Vec<WorkspaceOccurrence>,
+    found_definition: &mut bool,
+) {
+    let Some(index) = build_index(content) else {
+        return;
+    };
+    if let Some(binding) = index
+        .bindings
+        .iter()
+        .find(|binding| binding.global && binding.renameable && binding.name == name)
+    {
+        *found_definition = true;
+        occurrences.extend(binding.occurrences.iter().map(|span| WorkspaceOccurrence {
+            uri: uri.to_string(),
+            span: *span,
+        }));
+    }
+    if let Some(spans) = index.free_references.get(name) {
+        occurrences.extend(spans.iter().map(|span| WorkspaceOccurrence {
+            uri: uri.to_string(),
+            span: *span,
+        }));
+    }
 }
 
 fn is_valid_identifier(text: &str) -> bool {
@@ -131,6 +313,7 @@ fn build_index(content: &str) -> Option<RenameIndex> {
         tokens: &document.tokens,
         bindings: Vec::new(),
         spans: HashMap::new(),
+        free_references: HashMap::new(),
         scopes: vec![HashMap::new()],
     };
     // Top-level functions and structs are hoisted, so pre-register their
@@ -148,7 +331,7 @@ fn build_index(content: &str) -> Option<RenameIndex> {
                     .last()
                     .is_some_and(|scope| scope.contains_key(name));
                 if !exists {
-                    builder.add_binding(name, *name_span, true);
+                    builder.add_binding(name, *name_span, true, true);
                 }
             }
             _ => {}
@@ -160,6 +343,7 @@ fn build_index(content: &str) -> Option<RenameIndex> {
     Some(RenameIndex {
         bindings: builder.bindings,
         spans: builder.spans,
+        free_references: builder.free_references,
     })
 }
 
@@ -167,6 +351,7 @@ struct IndexBuilder<'a> {
     tokens: &'a [Token],
     bindings: Vec<Binding>,
     spans: HashMap<(usize, usize), usize>,
+    free_references: HashMap<String, Vec<Span>>,
     scopes: Vec<Scope>,
 }
 
@@ -181,11 +366,12 @@ impl<'a> IndexBuilder<'a> {
         }
     }
 
-    fn add_binding(&mut self, name: &str, span: Span, renameable: bool) -> usize {
+    fn add_binding(&mut self, name: &str, span: Span, renameable: bool, global: bool) -> usize {
         let id = self.bindings.len();
         self.bindings.push(Binding {
             name: name.to_string(),
             renameable,
+            global,
             occurrences: if renameable { vec![span] } else { Vec::new() },
         });
         if renameable {
@@ -199,6 +385,12 @@ impl<'a> IndexBuilder<'a> {
 
     fn add_reference(&mut self, name: &str, span: Span) {
         let Some(&id) = self.scopes.iter().rev().find_map(|scope| scope.get(name)) else {
+            if !crate::shared::is_builtin_function(name) {
+                self.free_references
+                    .entry(name.to_string())
+                    .or_default()
+                    .push(span);
+            }
             return;
         };
         if self.bindings[id].renameable {
@@ -260,7 +452,7 @@ impl<'a> IndexBuilder<'a> {
                 value,
             } => {
                 self.traverse_expr(value);
-                self.add_binding(name, *name_span, true);
+                self.add_binding(name, *name_span, true, hoisted);
             }
             StmtKind::Function {
                 name,
@@ -269,17 +461,17 @@ impl<'a> IndexBuilder<'a> {
                 body,
             } => {
                 if !hoisted {
-                    self.add_binding(name, *name_span, true);
+                    self.add_binding(name, *name_span, true, false);
                 }
                 let param_spans = self.function_param_spans(*name_span, params);
                 self.push_scope();
                 for (param, span) in params.iter().zip(param_spans) {
                     match span {
                         Some(span) => {
-                            self.add_binding(param, span, true);
+                            self.add_binding(param, span, true, false);
                         }
                         None => {
-                            self.add_binding(param, Span { line: 0, column: 0 }, false);
+                            self.add_binding(param, Span { line: 0, column: 0 }, false, false);
                         }
                     }
                 }
@@ -292,7 +484,7 @@ impl<'a> IndexBuilder<'a> {
                 fields,
             } => {
                 if !hoisted {
-                    self.add_binding(name, *name_span, true);
+                    self.add_binding(name, *name_span, true, false);
                 }
                 for (_, default) in fields {
                     if let Some(expr) = default {
@@ -372,7 +564,7 @@ impl<'a> IndexBuilder<'a> {
                     // Lambda parameter spans are not stored in the AST, so
                     // keep them as non-renameable bindings that still shadow
                     // outer names during reference resolution.
-                    self.add_binding(param, Span { line: 0, column: 0 }, false);
+                    self.add_binding(param, Span { line: 0, column: 0 }, false, false);
                 }
                 self.traverse_expr(body);
                 self.pop_scope();

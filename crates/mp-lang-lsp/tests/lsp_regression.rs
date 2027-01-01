@@ -760,3 +760,104 @@ fn diagnostics_allow_deferred_closure_references_to_later_top_level_lets() {
     let codes = diagnostic_codes("let unused = 1; fn f() { return 2 };");
     assert!(codes.iter().any(|(code, _)| code == "MP016"), "{codes:?}");
 }
+
+#[test]
+fn workspace_rename_and_references_span_open_documents() {
+    use std::collections::HashMap;
+    use tower_lsp_server::ls_types::{PrepareRenameResponse, Uri};
+
+    let a = "fn helper() { return 1 }\nhelper()\n";
+    let b = "print(helper())\nfn shadow(helper) { return helper }\n";
+    let c = "fn helper() { return 2 }\nlet doubled = helper()\n";
+    let docs = HashMap::from([
+        ("file:///a.mp".to_string(), a.to_string()),
+        ("file:///b.mp".to_string(), b.to_string()),
+        ("file:///c.mp".to_string(), c.to_string()),
+    ]);
+    let rename = MpRename::new();
+    let definition_pos = Position {
+        line: 0,
+        character: a.lines().next().unwrap().find("helper").unwrap() as u32,
+    };
+    let edit = rename
+        .rename_workspace(a, definition_pos, "util", "file:///a.mp", &docs)
+        .unwrap();
+    let changes = edit.changes.unwrap();
+    assert_eq!(changes.len(), 3);
+    let grouped: HashMap<String, Vec<(u32, u32)>> = changes
+        .iter()
+        .map(|(uri, edits)| {
+            let mut ranges: Vec<_> = edits
+                .iter()
+                .map(|e| (e.range.start.line, e.range.start.character))
+                .collect();
+            ranges.sort();
+            (uri.as_str().to_string(), ranges)
+        })
+        .collect();
+    assert_eq!(grouped["file:///a.mp"], vec![(0, 3), (1, 0)]);
+    // Only the unresolved top-level call is renamed; the parameter and its
+    // local uses stay untouched.
+    assert_eq!(grouped["file:///b.mp"], vec![(0, 6)]);
+    assert_eq!(grouped["file:///c.mp"], vec![(0, 3), (1, 14)]);
+
+    let free_pos = Position {
+        line: 0,
+        character: b.lines().next().unwrap().find("helper").unwrap() as u32,
+    };
+    let prepared = rename
+        .prepare_rename_workspace(b, free_pos, "file:///b.mp", &docs)
+        .unwrap();
+    match prepared {
+        PrepareRenameResponse::Range(range) => {
+            assert_eq!(
+                (range.start.line, range.start.character),
+                (0, free_pos.character)
+            );
+        }
+        other => panic!("unexpected prepare response: {other:?}"),
+    }
+    let free_edit = rename
+        .rename_workspace(b, free_pos, "util", "file:///b.mp", &docs)
+        .unwrap();
+    assert_eq!(free_edit.changes.as_ref().unwrap().len(), 3);
+
+    let shadow_pos = Position {
+        line: 1,
+        character: b.lines().nth(1).unwrap().find("helper").unwrap() as u32,
+    };
+    let shadow_edit = rename
+        .rename_workspace(b, shadow_pos, "value", "file:///b.mp", &docs)
+        .unwrap();
+    assert_eq!(shadow_edit.changes.as_ref().unwrap().len(), 1);
+    assert!(
+        shadow_edit
+            .changes
+            .as_ref()
+            .unwrap()
+            .contains_key(&"file:///b.mp".parse::<Uri>().unwrap())
+    );
+
+    let definition = MpDefinition::new();
+    let locations = definition
+        .references_workspace(a, definition_pos, "file:///a.mp", &docs)
+        .unwrap();
+    assert_eq!(locations.len(), 5);
+    let counts = locations.iter().fold(HashMap::new(), |mut counts, loc| {
+        *counts.entry(loc.uri.as_str().to_string()).or_insert(0usize) += 1;
+        counts
+    });
+    assert_eq!(counts["file:///a.mp"], 2);
+    assert_eq!(counts["file:///b.mp"], 1);
+    assert_eq!(counts["file:///c.mp"], 2);
+
+    let shadow_locations = definition
+        .references_workspace(b, shadow_pos, "file:///b.mp", &docs)
+        .unwrap();
+    assert_eq!(shadow_locations.len(), 2);
+    assert!(
+        shadow_locations
+            .iter()
+            .all(|loc| loc.uri.as_str() == "file:///b.mp")
+    );
+}
