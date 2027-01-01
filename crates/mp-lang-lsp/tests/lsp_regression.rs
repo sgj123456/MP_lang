@@ -2629,6 +2629,17 @@ fn field_completion_does_not_leak_bindings_across_scopes() {
 }
 
 #[test]
+fn completion_keeps_parameters_visible_in_unclosed_blocks() {
+    let content = "fn f(param) {\n    \n";
+    let labels: Vec<String> = MpCompleter::new()
+        .complete(content, Position::new(1, 4))
+        .into_iter()
+        .map(|item| item.label)
+        .collect();
+    assert!(labels.iter().any(|label| label == "param"), "{labels:?}");
+}
+
+#[test]
 fn field_completion_respects_parameter_shadowing() {
     let function_content = "struct Point { x, y }\nlet p = Point(1, 2)\nfn f(p) {\n    p.\n}\n";
     let function_items = MpCompleter::new().complete(function_content, Position::new(3, 6));
