@@ -2,6 +2,14 @@ use mp_lang::{lexer::tokenize_with_errors, parser::parse};
 use mp_lang_formatter::format_code;
 
 #[test]
+fn formatter_preserves_line_comments_after_unicode_content() {
+    let source = "let s = \"你好\" // 注释\n/* 块注释 */\nlet t = s\n";
+    let formatted = assert_formats_cleanly(source);
+    assert!(formatted.contains("// 注释"), "{formatted}");
+    assert!(formatted.contains("/* 块注释 */"), "{formatted}");
+}
+
+#[test]
 fn formatter_can_be_reused_across_calls() {
     let mut formatter = mp_lang_formatter::Formatter::new();
     let first = formatter.format("let x=1").unwrap();

@@ -81,7 +81,11 @@ impl Formatter {
                             source_line,
                             column.saturating_sub(1) as u32,
                         );
-                        source_line[char_index..].starts_with("//")
+                        let byte_index = source_line
+                            .char_indices()
+                            .nth(char_index)
+                            .map_or(source_line.len(), |(index, _)| index);
+                        source_line[byte_index..].starts_with("//")
                     })
                     .unwrap_or(true);
                 let text = if is_line_comment {
