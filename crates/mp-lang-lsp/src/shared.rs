@@ -579,7 +579,10 @@ fn collect_visible_in_stmts(
                 value,
             } => {
                 collect_visible_in_expr(value, position, names, stmt_end, tolerant);
-                if defined_before(*name_span, position) {
+                if defined_before(*name_span, position)
+                    && (!position_within_expr(value, position)
+                        || position_within_deferred_body(value, position))
+                {
                     names.insert(name.clone());
                 }
             }
@@ -618,6 +621,57 @@ fn collect_visible_in_stmts(
             | StmtKind::Continue
             | StmtKind::Return(None) => {}
         }
+    }
+}
+
+/// Conservative position check over the start spans available in the AST:
+/// positions on later lines than the value's last descendant span are after
+/// the initializer.
+fn position_within_expr(expr: &Expr, position: Position) -> bool {
+    let cursor = (position.line as usize + 1, position.character as usize + 1);
+    if let ExprKind::Block(_) = &expr.kind {
+        // A block span points at its closing brace.
+        let close = (expr.span.line, expr.span.column);
+        return cursor < close
+            && expr.children().into_iter().any(|child| {
+                let start = child.start_span();
+                cursor >= (start.line, start.column)
+            });
+    }
+    let start = expr.start_span();
+    let mut last = start;
+    for child in expr.children() {
+        let span = deepest_last_span(child);
+        if (span.line, span.column) > (last.line, last.column) {
+            last = span;
+        }
+    }
+    if cursor < (start.line, start.column) {
+        return false;
+    }
+    cursor <= (last.line, last.column)
+        || (position.line as usize + 1 == start.line
+            && position.character as usize + 1 >= start.column)
+}
+
+fn deepest_last_span(expr: &Expr) -> Span {
+    let mut last = expr.start_span();
+    for child in expr.children() {
+        let span = deepest_last_span(child);
+        if (span.line, span.column) > (last.line, last.column) {
+            last = span;
+        }
+    }
+    last
+}
+
+fn position_within_deferred_body(expr: &Expr, position: Position) -> bool {
+    match &expr.kind {
+        ExprKind::Lambda { body, .. } if position_within_expr(body, position) => true,
+        _ => expr
+            .children()
+            .into_iter()
+            .any(|child| position_within_deferred_body(child, position)),
     }
 }
 

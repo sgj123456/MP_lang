@@ -2196,6 +2196,46 @@ fn binding_visibility_ends_after_function_and_lambda_bodies() {
 }
 
 #[test]
+fn initializer_expressions_do_not_shadow_their_own_binding() {
+    let hover = MpHover::new();
+    let initializer = "let len = len(\"abc\")\n";
+    let Some(tower_lsp_server::ls_types::Hover {
+        contents:
+            tower_lsp_server::ls_types::HoverContents::Scalar(
+                tower_lsp_server::ls_types::MarkedString::String(text),
+            ),
+        ..
+    }) = hover.hover(initializer, Position::new(0, 11))
+    else {
+        panic!("expected builtin hover");
+    };
+    assert!(text.contains("Length of a string"), "{text}");
+
+    let help = MpSignatureHelp::new()
+        .signature_help("let len = len(", Position::new(0, 14))
+        .expect("builtin signature in initializer");
+    assert!(
+        help.signatures[0].label.starts_with("len("),
+        "{:?}",
+        help.signatures[0].label
+    );
+
+    // Deferred closures can still reference the binding they initialize.
+    let recursive = "let len = fn() { len() }\n";
+    let Some(tower_lsp_server::ls_types::Hover {
+        contents:
+            tower_lsp_server::ls_types::HoverContents::Scalar(
+                tower_lsp_server::ls_types::MarkedString::String(text),
+            ),
+        ..
+    }) = hover.hover(recursive, Position::new(0, 18))
+    else {
+        panic!("expected shadowed hover");
+    };
+    assert!(!text.contains("Length of a string"), "{text}");
+}
+
+#[test]
 fn hover_does_not_resolve_properties_as_builtins_or_aliases() {
     let hover = MpHover::new();
     let property = "let obj = { \"len\": 1 }\nobj.len\n";
