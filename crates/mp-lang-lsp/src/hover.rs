@@ -1,5 +1,5 @@
-use mp_lang::lexer::TokenKind;
 use crate::shared::{builtin, parse_document};
+use mp_lang::lexer::TokenKind;
 use tower_lsp_server::ls_types::*;
 
 #[derive(Debug)]

@@ -5,13 +5,13 @@ use tower_lsp_server::jsonrpc::Result;
 use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer};
 
-use mp_lang_formatter::format_code;
 use crate::completion::MpCompleter;
 use crate::definition::MpDefinition;
 use crate::diagnostics::MpDiagnostics;
 use crate::hover::MpHover;
 use crate::inlay_hint::MpInlayHints;
 use crate::symbols::MpSymbols;
+use mp_lang_formatter::format_code;
 
 #[derive(Debug)]
 pub struct MpLanguageServer {

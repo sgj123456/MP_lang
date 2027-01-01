@@ -7,7 +7,7 @@ use crate::{
     runtime::{
         environment::{
             Environment,
-            function::{Function, Fun, UserFunction},
+            function::{Fun, Function, UserFunction},
             value::{Number, ObjectData, StructDef, Value},
         },
         error::InterpreterError,
@@ -52,8 +52,12 @@ fn eval_program(
                 name, params, body, ..
             } => {
                 let closure = env.clone();
-                env.borrow_mut()
-                    .define_function(name.clone(), params.clone(), body.clone(), closure)?;
+                env.borrow_mut().define_function(
+                    name.clone(),
+                    params.clone(),
+                    body.clone(),
+                    closure,
+                )?;
             }
             StmtKind::Struct { name, fields, .. } => {
                 let closure = env.clone();
@@ -66,7 +70,10 @@ fn eval_program(
 
     let mut result = Value::Nil;
     for stmt in ast {
-        if matches!(stmt.kind, StmtKind::Function { .. } | StmtKind::Struct { .. }) {
+        if matches!(
+            stmt.kind,
+            StmtKind::Function { .. } | StmtKind::Struct { .. }
+        ) {
             // Already registered during hoisting.
             result = Value::Nil;
             continue;
@@ -89,9 +96,7 @@ pub fn eval_expr(expr: &Expr, env: &Rc<RefCell<Environment>>) -> Result<Value, I
 fn is_control_flow(error: &InterpreterError) -> bool {
     matches!(
         error,
-        InterpreterError::Return(_)
-            | InterpreterError::Break
-            | InterpreterError::Continue
+        InterpreterError::Return(_) | InterpreterError::Break | InterpreterError::Continue
     )
 }
 
@@ -102,8 +107,7 @@ pub(crate) fn eval_stmt_ctx(
 ) -> Result<Value, InterpreterError> {
     match eval_stmt_inner(stmt, env, ctx) {
         Err(error)
-            if !is_control_flow(&error)
-                && !matches!(error, InterpreterError::WithSpan { .. }) =>
+            if !is_control_flow(&error) && !matches!(error, InterpreterError::WithSpan { .. }) =>
         {
             Err(error.with_span(stmt.span))
         }
@@ -130,8 +134,12 @@ fn eval_stmt_inner(
             name, params, body, ..
         } => {
             let closure = env.clone();
-            env.borrow_mut()
-                .define_function(name.clone(), params.clone(), body.clone(), closure)?;
+            env.borrow_mut().define_function(
+                name.clone(),
+                params.clone(),
+                body.clone(),
+                closure,
+            )?;
             Ok(Value::Nil)
         }
         StmtKind::Struct { name, fields, .. } => {
@@ -309,9 +317,7 @@ fn eval_unary_op(
             .checked_neg()
             .map(|v| Value::Number(Number::Int(v)))
             .ok_or_else(|| InterpreterError::InvalidOperation("Numeric overflow".into())),
-        (TokenKind::Minus, Value::Number(Number::Float(f))) => {
-            Ok(Value::Number(Number::Float(-f)))
-        }
+        (TokenKind::Minus, Value::Number(Number::Float(f))) => Ok(Value::Number(Number::Float(-f))),
         (TokenKind::Not, value) => Ok(Value::Boolean(!value.is_truthy())),
         _ => Err(InterpreterError::InvalidOperation(format!("{op}"))),
     }
@@ -393,11 +399,9 @@ fn eval_named_call(
         Some(crate::runtime::environment::value::EnvironmentValue::Variable(Value::Function(
             function,
         ))) => function.call(args_values, env, ctx),
-        Some(crate::runtime::environment::value::EnvironmentValue::Variable(_)) => {
-            Err(InterpreterError::TypeMismatch(format!(
-                "'{name}' is not callable"
-            )))
-        }
+        Some(crate::runtime::environment::value::EnvironmentValue::Variable(_)) => Err(
+            InterpreterError::TypeMismatch(format!("'{name}' is not callable")),
+        ),
         None => Err(InterpreterError::UndefinedVariable(name.to_string())),
     }
 }
@@ -571,7 +575,8 @@ fn eval_assignment(
     match &left.kind {
         ExprKind::Variable(name) => {
             let right_value = eval_expr_ctx(right, env, ctx)?;
-            env.borrow_mut().assign(name.as_str(), right_value.clone())?;
+            env.borrow_mut()
+                .assign(name.as_str(), right_value.clone())?;
             Ok(right_value)
         }
         ExprKind::Index { object, index } => {
@@ -650,7 +655,8 @@ fn eval_assignment(
             let right_value = eval_expr_ctx(right, env, ctx)?;
             match obj_value {
                 Value::Object(obj) => {
-                    obj.borrow_mut().insert(property.clone(), right_value.clone());
+                    obj.borrow_mut()
+                        .insert(property.clone(), right_value.clone());
                     Ok(right_value)
                 }
                 Value::StructInstance { fields, .. } => {

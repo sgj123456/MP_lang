@@ -34,9 +34,7 @@ impl PartialEq for Function {
         match (self, other) {
             (Function::Builtin(a), Function::Builtin(b)) => a == b,
             (Function::User(a), Function::User(b)) => {
-                a.params == b.params
-                    && a.body == b.body
-                    && Rc::ptr_eq(&a.closure, &b.closure)
+                a.params == b.params && a.body == b.body && Rc::ptr_eq(&a.closure, &b.closure)
             }
             _ => false,
         }

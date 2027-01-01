@@ -1,8 +1,4 @@
-use mp_lang_lsp::{
-    completion::MpCompleter,
-    diagnostics::MpDiagnostics,
-    inlay_hint::MpInlayHints,
-};
+use mp_lang_lsp::{completion::MpCompleter, diagnostics::MpDiagnostics, inlay_hint::MpInlayHints};
 use tower_lsp_server::ls_types::{NumberOrString, Position};
 
 #[test]
@@ -46,14 +42,26 @@ fn diagnostics_report_redefinition_inside_blocks() {
 fn inlay_hint_position_is_after_name() {
     let hints = MpInlayHints::new().provide("let x = 42");
     assert_eq!(hints.len(), 1);
-    assert_eq!(hints[0].position, Position { line: 0, character: 5 });
+    assert_eq!(
+        hints[0].position,
+        Position {
+            line: 0,
+            character: 5
+        }
+    );
 }
 
 #[test]
 fn completion_handles_unicode_source_without_panicking() {
     let completer = MpCompleter::new();
     let content = "let 名字 = 1\n名";
-    let items = completer.complete(content, Position { line: 1, character: 1 });
+    let items = completer.complete(
+        content,
+        Position {
+            line: 1,
+            character: 1,
+        },
+    );
     assert!(!items.is_empty());
 }
 
@@ -68,7 +76,11 @@ fn diagnostics_understand_lambdas() {
     assert!(errors.is_empty(), "unexpected errors: {errors:?}");
 
     let (items, _) = diagnostics.analyze("let f = fn(x) { break };");
-    assert!(items.iter().any(|d| d.code == Some(NumberOrString::String("MP011".to_string()))));
+    assert!(
+        items
+            .iter()
+            .any(|d| d.code == Some(NumberOrString::String("MP011".to_string())))
+    );
 }
 
 #[test]
@@ -118,7 +130,9 @@ fn struct_missing_required_field_is_error() {
     );
 }
 
-fn diagnostic_codes(content: &str) -> Vec<(String, tower_lsp_server::ls_types::DiagnosticSeverity)> {
+fn diagnostic_codes(
+    content: &str,
+) -> Vec<(String, tower_lsp_server::ls_types::DiagnosticSeverity)> {
     let diagnostics = MpDiagnostics::new();
     let (items, _) = diagnostics.analyze(content);
     items
@@ -171,10 +185,8 @@ fn top_level_let_cannot_reuse_hoisted_declaration_names() {
     ] {
         let codes = diagnostic_codes(source);
         assert!(
-            codes
-                .iter()
-                .any(|(code, severity)| code == "MP003"
-                    && *severity == tower_lsp_server::ls_types::DiagnosticSeverity::ERROR),
+            codes.iter().any(|(code, severity)| code == "MP003"
+                && *severity == tower_lsp_server::ls_types::DiagnosticSeverity::ERROR),
             "{source}: {codes:?}"
         );
     }
@@ -198,9 +210,7 @@ fn nested_declarations_may_shadow_outer_functions_and_builtins() {
 
     let shadow_builtin = diagnostic_codes("{ let print = 1; print() }");
     assert!(
-        shadow_builtin
-            .iter()
-            .any(|(code, _)| code == "MP007"),
+        shadow_builtin.iter().any(|(code, _)| code == "MP007"),
         "{shadow_builtin:?}"
     );
 }
@@ -211,7 +221,10 @@ fn duplicate_parameters_are_reported() {
     assert!(codes.iter().any(|(code, _)| code == "MP003"), "{codes:?}");
 
     let lambda_codes = diagnostic_codes("let f = fn(a, a) a;");
-    assert!(lambda_codes.iter().any(|(code, _)| code == "MP003"), "{lambda_codes:?}");
+    assert!(
+        lambda_codes.iter().any(|(code, _)| code == "MP003"),
+        "{lambda_codes:?}"
+    );
 }
 
 #[test]
@@ -220,5 +233,8 @@ fn duplicate_top_level_functions_and_structs_are_warned() {
     assert!(codes.iter().any(|(code, _)| code == "MP004"), "{codes:?}");
 
     let struct_codes = diagnostic_codes("struct S { x }; struct S { y }");
-    assert!(struct_codes.iter().any(|(code, _)| code == "MP009"), "{struct_codes:?}");
+    assert!(
+        struct_codes.iter().any(|(code, _)| code == "MP009"),
+        "{struct_codes:?}"
+    );
 }

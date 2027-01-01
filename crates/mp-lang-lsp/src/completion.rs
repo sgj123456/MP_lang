@@ -2,10 +2,10 @@ use std::collections::HashMap;
 
 use tower_lsp_server::ls_types::*;
 
-use mp_lang::lexer::TokenKind;
 use crate::shared::{
     BUILTINS, builtin, infer_type_with_vars, parse_document, utf16_column_to_char_index,
 };
+use mp_lang::lexer::TokenKind;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
 #[derive(Debug)]
@@ -90,7 +90,9 @@ impl MpCompleter {
             }
 
             for spec in BUILTINS {
-                if spec.name.starts_with(&current_word_lower) || spec.name.to_lowercase().starts_with(&current_word_lower) {
+                if spec.name.starts_with(&current_word_lower)
+                    || spec.name.to_lowercase().starts_with(&current_word_lower)
+                {
                     items.push(CompletionItem {
                         label: spec.name.to_string(),
                         kind: Some(CompletionItemKind::FUNCTION),
@@ -255,11 +257,7 @@ fn defined_before(span: mp_lang::lexer::Span, position: Position) -> bool {
     span.column.saturating_sub(1) <= position.character as usize
 }
 
-fn collect_variables(
-    ast: &[Stmt],
-    position: Position,
-    variables: &mut HashMap<String, String>,
-) {
+fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<String, String>) {
     for stmt in ast {
         match &stmt.kind {
             StmtKind::Let {

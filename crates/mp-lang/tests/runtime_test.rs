@@ -227,7 +227,7 @@ mod tests {
             .filter_map(|entry| entry.ok())
             .filter(|entry| {
                 let path = entry.path();
-                path.extension().map_or(false, |ext| ext == "mp")
+                path.extension().is_some_and(|ext| ext == "mp")
             })
             .collect();
 

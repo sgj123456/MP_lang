@@ -63,7 +63,7 @@ cargo build -p mp-lang-lsp
 
 - **每完成一个任务必须提交（commit）**：完成一个独立任务（bug 修复、功能、重构、测试、文档或配置变更）后立即执行 git commit，不要把已完成的任务改动留到后续任务中混合提交。
 - **一个提交对应一个逻辑任务**：提交范围应聚焦且自洽；若同时完成了多个互不相关的任务，拆分为多个提交。
-- **提交前验证**：代码改动在提交前运行 `cargo test --workspace`（至少运行受影响的 crate 测试）；纯文档改动确认相关命令/路径无误。
+- **提交前验证**：代码改动在提交前运行 `cargo test --workspace`（至少运行受影响的 crate 测试）及相关 `cargo fmt --all -- --check` / `cargo clippy --workspace --all-targets -- -D warnings`；纯文档改动确认相关命令/路径无误。
 - **提交信息**：使用英文简短祈使句描述变更目的，例如 `Fix division by zero handling`、`Split formatter into its own crate`、`Add AGENTS.md and docs`；需要在正文说明背景或验证结果时可另起一行。
 - **只提交相关文件**：提交前检查 `git status` 与暂存区内容，不要提交构建产物、临时文件、编辑器缓存或密钥（`target/` 等已由 `.gitignore` 忽略）。
 - **提交后保持工作区干净**：提交完成后确认 `git status` 无本任务遗留改动；除非用户明确要求，不自动 push 到远端。

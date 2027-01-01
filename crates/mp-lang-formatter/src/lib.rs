@@ -122,14 +122,10 @@ impl Formatter {
             }
             let key = (token.span.line, token.span.column);
             let mut cursor = index + 1;
-            while cursor < tokens.len()
-                && matches!(tokens[cursor].kind, TokenKind::Comment(_))
-            {
+            while cursor < tokens.len() && matches!(tokens[cursor].kind, TokenKind::Comment(_)) {
                 cursor += 1;
             }
-            if cursor < tokens.len()
-                && matches!(tokens[cursor].kind, TokenKind::LeftParen)
-            {
+            if cursor < tokens.len() && matches!(tokens[cursor].kind, TokenKind::LeftParen) {
                 let open = (tokens[cursor].span.line, tokens[cursor].span.column);
                 if let Some(close) = self.delimiter_close.get(&open).copied() {
                     self.call_closes.insert(key, close);
@@ -293,8 +289,7 @@ impl Formatter {
                             self.output.push(',');
                         }
                         self.output.push('\n');
-                        self.last_emitted_line =
-                            self.last_emitted_line.max(expr_end_line(elem));
+                        self.last_emitted_line = self.last_emitted_line.max(expr_end_line(elem));
                     }
                     self.flush_comments_before(close.0, close.1);
                     self.suppress_blank_lines -= 1;
@@ -350,8 +345,7 @@ impl Formatter {
                             self.output.push(',');
                         }
                         self.output.push('\n');
-                        self.last_emitted_line =
-                            self.last_emitted_line.max(expr_end_line(value));
+                        self.last_emitted_line = self.last_emitted_line.max(expr_end_line(value));
                     }
                     self.flush_comments_before(close.0, close.1);
                     self.suppress_blank_lines -= 1;
@@ -448,8 +442,7 @@ impl Formatter {
                             self.output.push(',');
                         }
                         self.output.push('\n');
-                        self.last_emitted_line =
-                            self.last_emitted_line.max(expr_end_line(arg));
+                        self.last_emitted_line = self.last_emitted_line.max(expr_end_line(arg));
                     }
                     self.flush_comments_before(close.0, close.1);
                     self.suppress_blank_lines -= 1;
@@ -486,8 +479,7 @@ impl Formatter {
                             self.output.push(',');
                         }
                         self.output.push('\n');
-                        self.last_emitted_line =
-                            self.last_emitted_line.max(expr_end_line(arg));
+                        self.last_emitted_line = self.last_emitted_line.max(expr_end_line(arg));
                     }
                     self.flush_comments_before(close.0, close.1);
                     self.suppress_blank_lines -= 1;
@@ -537,11 +529,7 @@ impl Formatter {
         self.flush_comments_before(line, column);
     }
 
-    fn has_comments_in_range(
-        &self,
-        open: (usize, usize),
-        close: (usize, usize),
-    ) -> bool {
+    fn has_comments_in_range(&self, open: (usize, usize), close: (usize, usize)) -> bool {
         self.comments[self.next_comment..].iter().any(|comment| {
             let position = (comment.line, comment.column);
             position > open && position < close

@@ -2,11 +2,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use mp_lang::{
+    lexer::tokenize_with_errors,
     runtime::{
         environment::value::{Number, Value},
         eval::eval,
     },
-    lexer::tokenize_with_errors,
 };
 
 fn eval_source(source: &str) -> Result<Value, mp_lang::InterpreterError> {
@@ -21,11 +21,16 @@ fn int(n: i128) -> Value {
     Value::Number(Number::Int(n))
 }
 
-
 #[test]
 fn mixed_int_float_arithmetic_does_not_panic() {
-    assert_eq!(eval_source("1 + 2.5").unwrap(), Value::Number(Number::Float(3.5)));
-    assert_eq!(eval_source("2.5 * 2").unwrap(), Value::Number(Number::Float(5.0)));
+    assert_eq!(
+        eval_source("1 + 2.5").unwrap(),
+        Value::Number(Number::Float(3.5))
+    );
+    assert_eq!(
+        eval_source("2.5 * 2").unwrap(),
+        Value::Number(Number::Float(5.0))
+    );
     assert_eq!(eval_source("1 == 1.0").unwrap(), Value::Boolean(true));
     assert_eq!(eval_source("2.5 > 2").unwrap(), Value::Boolean(true));
 }
@@ -74,10 +79,8 @@ fn negative_array_indices() {
 
 #[test]
 fn object_and_struct_mutation() {
-    let obj = eval_source(
-        "let o = {\"a\": 1}; o:a = 2; o.b = 3; o[\"c\"] = 4; [o:a, o.b, o.c]",
-    )
-    .unwrap();
+    let obj =
+        eval_source("let o = {\"a\": 1}; o:a = 2; o.b = 3; o[\"c\"] = 4; [o:a, o.b, o.c]").unwrap();
     assert_eq!(
         obj,
         Value::Array(Rc::new(RefCell::new(vec![int(2), int(3), int(4)])))
@@ -94,10 +97,7 @@ fn object_and_struct_mutation() {
         int(5)
     );
     assert_eq!(
-        eval_source(
-            "struct S { x }; let s = S(1); s[\"x\"] = 7; s:x"
-        )
-        .unwrap(),
+        eval_source("struct S { x }; let s = S(1); s[\"x\"] = 7; s:x").unwrap(),
         int(7)
     );
     assert!(eval_source("struct S { x }; let s = S(1); s.y = 1").is_err());
@@ -106,10 +106,8 @@ fn object_and_struct_mutation() {
 #[test]
 fn struct_array_defaults_are_not_shared() {
     assert_eq!(
-        eval_source(
-            "struct S { a = [] }; let p = S(); let q = S(); push(p:a, 1); len(q:a)"
-        )
-        .unwrap(),
+        eval_source("struct S { a = [] }; let p = S(); let q = S(); push(p:a, 1); len(q:a)")
+            .unwrap(),
         int(0)
     );
     assert_eq!(
@@ -132,9 +130,7 @@ fn control_flow_outside_context_is_rejected() {
     assert!(eval_source("continue").is_err());
     assert!(eval_source("return 1").is_err());
     // `break` inside a function must not escape into the caller's loop.
-    assert!(
-        eval_source("let n = 0; fn f() { break }; while n < 3 { n = n + 1; f() }").is_err()
-    );
+    assert!(eval_source("let n = 0; fn f() { break }; while n < 3 { n = n + 1; f() }").is_err());
 }
 
 #[test]
@@ -171,10 +167,7 @@ fn function_arity_and_recursion_limit_are_checked() {
 
 #[test]
 fn property_dot_syntax_is_supported() {
-    assert_eq!(
-        eval_source("let o = {\"a\": 1}; o.a").unwrap(),
-        int(1)
-    );
+    assert_eq!(eval_source("let o = {\"a\": 1}; o.a").unwrap(), int(1));
     assert_eq!(
         eval_source("struct S { x }; let s = S(2); s.x").unwrap(),
         int(2)
@@ -200,7 +193,10 @@ fn functions_are_first_class_and_lambdas_work() {
 
 #[test]
 fn top_level_functions_and_structs_are_hoisted() {
-    assert_eq!(eval_source("let r = add(1, 2); fn add(a, b) { return a + b }; r").unwrap(), int(3));
+    assert_eq!(
+        eval_source("let r = add(1, 2); fn add(a, b) { return a + b }; r").unwrap(),
+        int(3)
+    );
     assert_eq!(
         eval_source("let p = Point(1, 2); struct Point { x, y }; p.x + p.y").unwrap(),
         int(3)
@@ -228,10 +224,7 @@ fn object_preserves_insertion_order() {
 
 #[test]
 fn multiline_expressions_are_allowed() {
-    assert_eq!(
-        eval_source("let x =\n  1 +\n  2\nx").unwrap(),
-        int(3)
-    );
+    assert_eq!(eval_source("let x =\n  1 +\n  2\nx").unwrap(), int(3));
     assert_eq!(
         eval_source("fn add(a, b) { return a + b };\nadd(\n 1,\n 2\n)").unwrap(),
         int(3)
@@ -241,12 +234,18 @@ fn multiline_expressions_are_allowed() {
 #[test]
 fn runtime_errors_include_source_span() {
     let error = eval_source("let x = 1;\nlet y = missing;").unwrap_err();
-    assert!(error.to_string().contains("Error at 2:"), "error was: {error}");
+    assert!(
+        error.to_string().contains("Error at 2:"),
+        "error was: {error}"
+    );
 }
 
 #[test]
 fn cyclic_values_print_and_compare_safely() {
     let value = eval_source("let a = []; push(a, a); a").unwrap();
     assert_eq!(value.to_string(), "[[<cycle>]]");
-    assert_eq!(eval_source("let a = []; push(a, a); a == a").unwrap(), Value::Boolean(true));
+    assert_eq!(
+        eval_source("let a = []; push(a, a); a == a").unwrap(),
+        Value::Boolean(true)
+    );
 }

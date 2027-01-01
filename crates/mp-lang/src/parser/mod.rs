@@ -4,8 +4,8 @@ mod error;
 pub use ast::{Expr, ExprKind, Stmt, StmtKind};
 pub use error::ParserError;
 
-use crate::number::Number;
 use crate::lexer::{Token, TokenKind};
+use crate::number::Number;
 
 pub struct Parser {
     tokens: Vec<Token>,
@@ -319,11 +319,7 @@ impl Parser {
     fn factor(&mut self) -> Expr {
         self.binary_op(
             Self::unary,
-            &[
-                TokenKind::Multiply,
-                TokenKind::Divide,
-                TokenKind::Modulo,
-            ],
+            &[TokenKind::Multiply, TokenKind::Divide, TokenKind::Modulo],
         )
     }
 
@@ -428,7 +424,13 @@ impl Parser {
                 let is_empty_object = self.check(&TokenKind::RightBrace);
                 let is_object = is_empty_object
                     || matches!(&self.peek().kind, TokenKind::String(_))
-                        && matches!(self.peek_next(), Some(Token { kind: TokenKind::Colon, .. }));
+                        && matches!(
+                            self.peek_next(),
+                            Some(Token {
+                                kind: TokenKind::Colon,
+                                ..
+                            })
+                        );
 
                 if is_object {
                     let mut properties = Vec::new();

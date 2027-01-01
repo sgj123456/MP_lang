@@ -116,10 +116,7 @@ pub fn infer_type(expr: &Expr) -> String {
     infer_type_with_vars(expr, &|_| None)
 }
 
-pub fn infer_type_with_vars(
-    expr: &Expr,
-    get_var: &dyn Fn(&str) -> Option<String>,
-) -> String {
+pub fn infer_type_with_vars(expr: &Expr, get_var: &dyn Fn(&str) -> Option<String>) -> String {
     match &expr.kind {
         ExprKind::Number(n) => match n {
             Number::Int(_) => "int".to_string(),
@@ -147,10 +144,9 @@ pub fn infer_type_with_vars(
                     "number".to_string()
                 }
             }
-            TokenKind::Minus
-            | TokenKind::Multiply
-            | TokenKind::Divide
-            | TokenKind::Modulo => "number".to_string(),
+            TokenKind::Minus | TokenKind::Multiply | TokenKind::Divide | TokenKind::Modulo => {
+                "number".to_string()
+            }
             TokenKind::Equal
             | TokenKind::NotEqual
             | TokenKind::GreaterThan
@@ -213,7 +209,6 @@ pub fn single_char_range(span: Span) -> Range {
     }
 }
 
-
 /// Parsed representation of a document, shared between LSP features.
 pub struct ParsedDocument {
     pub tokens: Vec<Token>,
@@ -257,9 +252,7 @@ pub fn parse_document(content: &str) -> Arc<ParsedDocument> {
         parser_errors,
     });
 
-    let mut cache = document_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut cache = document_cache().lock().unwrap_or_else(|e| e.into_inner());
     if cache.len() >= DOCUMENT_CACHE_LIMIT {
         cache.clear();
     }

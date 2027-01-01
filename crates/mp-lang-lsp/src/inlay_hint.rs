@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use tower_lsp_server::ls_types::*;
 
-use mp_lang::lexer::Span;
 use crate::shared::{infer_type_with_vars, parse_document};
+use mp_lang::lexer::Span;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
 #[derive(Debug)]
@@ -187,11 +187,7 @@ impl MpInlayHints {
         }
     }
 
-    fn infer_return_type(
-        &self,
-        body: &Expr,
-        scopes: &[HashMap<String, String>],
-    ) -> String {
+    fn infer_return_type(&self, body: &Expr, scopes: &[HashMap<String, String>]) -> String {
         match &body.kind {
             ExprKind::Block(statements) => {
                 for stmt in statements {

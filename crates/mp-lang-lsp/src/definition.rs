@@ -3,8 +3,8 @@ use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
 
-use mp_lang::lexer::{Span, TokenKind};
 use crate::shared::{is_builtin_function, name_range, parse_document};
+use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
 #[derive(Debug)]
@@ -132,7 +132,9 @@ fn collect_stmt_definitions(stmts: &[Stmt], symbols: &mut HashMap<String, Vec<Sp
     for stmt in stmts {
         match &stmt.kind {
             StmtKind::Let {
-                name, name_span, value,
+                name,
+                name_span,
+                value,
             } => {
                 symbols.entry(name.clone()).or_default().push(*name_span);
                 collect_expr_definitions(value, symbols);

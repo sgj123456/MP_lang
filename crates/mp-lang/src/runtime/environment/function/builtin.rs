@@ -1,16 +1,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::{
-    runtime::{
-        environment::{
-            Environment,
-            function::Fun,
-            value::{Number, Value},
-        },
-        error::InterpreterError,
-        eval::EvalContext,
+use crate::runtime::{
+    environment::{
+        Environment,
+        function::Fun,
+        value::{Number, Value},
     },
+    error::InterpreterError,
+    eval::EvalContext,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,9 +107,11 @@ fn pop(args: Vec<Value>) -> Result<Value, InterpreterError> {
 fn int(args: Vec<Value>) -> Result<Value, InterpreterError> {
     match args.first() {
         Some(Value::Number(n)) => Ok(Value::Number(Number::Int(n.to_int()))),
-        Some(Value::String(s)) => Ok(Value::Number(Number::Int(s.trim().parse().map_err(
-            |e| InterpreterError::InvalidOperation(format!("int() failed: {e}")),
-        )?))),
+        Some(Value::String(s)) => {
+            Ok(Value::Number(Number::Int(s.trim().parse().map_err(
+                |e| InterpreterError::InvalidOperation(format!("int() failed: {e}")),
+            )?)))
+        }
         _ => Err(InterpreterError::TypeMismatch(
             "int() expects a number or a string".to_string(),
         )),
@@ -176,9 +176,7 @@ fn random(args: Vec<Value>) -> Result<Value, InterpreterError> {
     match args.as_slice() {
         [] => Ok(Value::Number(Number::Int(rand::random()))),
         [Value::Number(n)] => match n {
-            Number::Int(n) if *n > 0 => {
-                Ok(Value::Number(Number::Int(rand::random_range(0..*n))))
-            }
+            Number::Int(n) if *n > 0 => Ok(Value::Number(Number::Int(rand::random_range(0..*n)))),
             Number::Int(_) => Err(InterpreterError::InvalidOperation(
                 "random() upper bound must be positive".to_string(),
             )),

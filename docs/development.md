@@ -15,6 +15,18 @@ cargo build -p mp-lang-lsp
 
 只跑核心测试：`cargo test -p mp_lang`；格式化：`cargo test -p mp-lang-formatter`；LSP：`cargo test -p mp-lang-lsp`。
 
+提交前建议运行与 CI 相同的门禁：
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace --all-targets
+for f in examples/*.mp; do cargo run -q -p mp-cli --bin mp -- "$f" >/dev/null; done
+```
+
+CI 配置位于 `.github/workflows/ci.yml`，会在 push / pull request 时执行上述检查并验证全部示例可运行、可格式化。
+
 ## 2. 新增或修改变量/表达式/语句
 
 推荐阅读与修改顺序：

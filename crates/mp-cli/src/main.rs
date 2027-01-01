@@ -1,6 +1,6 @@
+use mp_lang::Environment;
 use mp_lang_formatter::format_code;
 use std::env;
-use mp_lang::Environment;
 use std::fs;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

@@ -32,7 +32,7 @@ mod tests {
         let result = diagnostics.analyze(content);
 
         assert!(
-            result.0.len() > 0,
+            !result.0.is_empty(),
             "Should have lexer error for invalid number"
         );
         assert_eq!(
@@ -50,7 +50,7 @@ mod tests {
         let result = diagnostics.analyze(content);
 
         assert!(
-            result.0.len() > 0,
+            !result.0.is_empty(),
             "Should have lexer error for unexpected character"
         );
         assert_eq!(
@@ -68,7 +68,7 @@ mod tests {
         let result = diagnostics.analyze(content);
 
         assert!(
-            result.0.len() > 0,
+            !result.0.is_empty(),
             "Should have lexer error for unclosed string"
         );
         assert_eq!(
@@ -86,7 +86,7 @@ mod tests {
         let result = diagnostics.analyze(content);
 
         assert!(
-            result.0.len() > 0,
+            !result.0.is_empty(),
             "Should have lexer error for unclosed comment"
         );
         assert_eq!(
@@ -116,7 +116,7 @@ mod tests {
         let content = "let x = ";
         let result = diagnostics.analyze(content);
 
-        assert!(result.0.len() > 0, "Should have parser error");
+        assert!(!result.0.is_empty(), "Should have parser error");
         assert_eq!(
             result.0[0].code,
             Some(tower_lsp_server::ls_types::NumberOrString::String(
@@ -131,7 +131,7 @@ mod tests {
         let content = "let x = @\nlet y = 10";
         let result = diagnostics.analyze(content);
 
-        assert!(result.0.len() > 0, "Should have lexer error");
+        assert!(!result.0.is_empty(), "Should have lexer error");
         assert_eq!(
             result.0[0].code,
             Some(tower_lsp_server::ls_types::NumberOrString::String(
@@ -146,7 +146,7 @@ mod tests {
         let content = "let x = @";
         let result = diagnostics.analyze(content);
 
-        assert!(result.0.len() > 0, "Should have diagnostic");
+        assert!(!result.0.is_empty(), "Should have diagnostic");
         let range = &result.0[0].range;
         assert!(range.start.line == 0, "Should have valid line at 0");
         assert!(

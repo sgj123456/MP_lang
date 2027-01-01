@@ -69,7 +69,8 @@ impl Cursor {
     }
 
     fn error(&mut self, kind: LexerErrorKind, message: String) {
-        self.errors.push(LexerError::new(self.span(), kind, message));
+        self.errors
+            .push(LexerError::new(self.span(), kind, message));
     }
 
     fn skip_whitespace(&mut self) -> Option<Token> {

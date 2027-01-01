@@ -244,9 +244,7 @@ impl StaticAnalyzer {
                     params,
                     ..
                 } => {
-                    if self.decl_callables[0].contains_key(name)
-                        || is_builtin_function(name)
-                    {
+                    if self.decl_callables[0].contains_key(name) || is_builtin_function(name) {
                         diagnostics.push(self.diagnostic(
                             stmt.span,
                             DiagnosticSeverity::WARNING,
@@ -268,9 +266,7 @@ impl StaticAnalyzer {
                     name_span,
                     fields,
                 } => {
-                    if self.decl_callables[0].contains_key(name)
-                        || is_builtin_function(name)
-                    {
+                    if self.decl_callables[0].contains_key(name) || is_builtin_function(name) {
                         diagnostics.push(self.diagnostic(
                             stmt.span,
                             DiagnosticSeverity::WARNING,
@@ -652,10 +648,7 @@ impl StaticAnalyzer {
         match self.resolve_binding(name) {
             Some(ResolvedBinding::Variable(info)) => {
                 let var_type = &info.var_type;
-                if var_type != "unknown"
-                    && var_type != "function"
-                    && !var_type.starts_with("fn(")
-                {
+                if var_type != "unknown" && var_type != "function" && !var_type.starts_with("fn(") {
                     diagnostics.push(self.diagnostic(
                         expr.span,
                         DiagnosticSeverity::ERROR,

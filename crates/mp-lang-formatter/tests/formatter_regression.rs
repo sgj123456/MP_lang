@@ -1,7 +1,6 @@
 use mp_lang::{lexer::tokenize_with_errors, parser::parse};
 use mp_lang_formatter::format_code;
 
-
 #[test]
 fn formatter_empty_object_roundtrip() {
     let formatted = format_code("let x = {}").unwrap();
@@ -19,7 +18,10 @@ fn formatter_preserves_comments_and_blank_lines() {
     assert!(formatted.contains("// header"), "{formatted}");
     assert!(formatted.contains("/* block */"), "{formatted}");
     assert!(formatted.contains("// trailing"), "{formatted}");
-    assert!(formatted.contains("let x = 1;\n\n"), "blank line lost: {formatted}");
+    assert!(
+        formatted.contains("let x = 1;\n\n"),
+        "blank line lost: {formatted}"
+    );
 }
 
 #[test]
@@ -41,8 +43,7 @@ fn assert_formats_cleanly(source: &str) -> String {
 
 #[test]
 fn formatting_is_idempotent_and_parseable_for_all_examples() {
-    let examples_dir =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let examples_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     let mut count = 0;
     for entry in std::fs::read_dir(examples_dir).unwrap() {
         let path = entry.unwrap().path();
@@ -99,7 +100,8 @@ let r = add(
 
 #[test]
 fn block_blank_lines_do_not_grow_between_format_runs() {
-    let source = "fn f(x) {\n    return x\n}\nif true {\n    let y = 1\n    y\n}\nwhile false {\n    1\n}\n";
+    let source =
+        "fn f(x) {\n    return x\n}\nif true {\n    let y = 1\n    y\n}\nwhile false {\n    1\n}\n";
     let formatted = assert_formats_cleanly(source);
     assert!(!formatted.contains("{\n\n"), "{formatted}");
 }
