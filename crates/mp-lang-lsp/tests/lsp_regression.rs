@@ -2442,6 +2442,16 @@ fn variable_completion_respects_parameters_and_scopes() {
 }
 
 #[test]
+fn completion_works_on_trailing_blank_line() {
+    let completer = MpCompleter::new();
+    for content in ["let value = 1\n", "let value = 1\r\n"] {
+        let items = completer.complete(content, Position::new(1, 0));
+        let labels: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+        assert!(labels.contains(&"value"), "{content:?}: {labels:?}");
+    }
+}
+
+#[test]
 fn nested_property_completion_does_not_resolve_module_alias() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_nested_comp_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

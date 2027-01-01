@@ -56,7 +56,10 @@ impl MpCompleter {
         documents: &HashMap<String, String>,
     ) -> Vec<CompletionItem> {
         let mut items = Vec::new();
-        let lines: Vec<&str> = content.lines().collect();
+        let lines: Vec<&str> = content
+            .split('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
+            .collect();
 
         if content.is_empty() {
             items.extend(self.get_keyword_completions());
