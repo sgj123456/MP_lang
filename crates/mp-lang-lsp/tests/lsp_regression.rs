@@ -2170,6 +2170,26 @@ fn module_member_references_ignore_imports_shadowed_in_nested_scope() {
 }
 
 #[test]
+fn completion_module_exports_inside_closed_string_index() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_closed_index_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\nlet other = 2\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlet a = lib[\"va\"]\n";
+    let items = MpCompleter::new().complete_with_uri(content, Position::new(1, 15), Some(&uri));
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].label, "value");
+    let CompletionTextEdit::Edit(edit) = items[0].text_edit.as_ref().unwrap() else {
+        panic!("expected text edit");
+    };
+    assert_eq!(edit.range.start, Position::new(1, 13));
+    assert_eq!(edit.range.end, Position::new(1, 15));
+    assert_eq!(edit.new_text, "value");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn module_member_definition_ignores_shadowed_alias() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_def_shadow_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

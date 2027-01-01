@@ -436,7 +436,9 @@ impl MpCompleter {
         let source_line = lines.get(position.line as usize)?;
         let after_cursor: String = source_line.chars().skip(char_index).collect();
         let before_cursor: String = source_line.chars().take(char_index).collect();
-        lines[position.line as usize] = format!("{before_cursor}\"]{after_cursor}");
+        if !after_cursor.contains('"') {
+            lines[position.line as usize] = format!("{before_cursor}\"]{after_cursor}");
+        }
         let repaired = lines.join("\n");
         let document = parse_document(&repaired);
         if !document.lexer_errors.is_empty() {
