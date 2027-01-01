@@ -1841,3 +1841,25 @@ fn module_member_rename_includes_string_index_accesses() {
     assert_eq!(edits.len(), 2, "{edits:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn nested_property_access_does_not_resolve_as_module_member_definition() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_nested_def_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "fn greet() { return 1 }\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlet obj = { \"lib\": { \"greet\": 1 } }\nlet a = obj.lib.greet\nlet b = obj.lib[\"greet\"]\n";
+    let definition = MpDefinition::new();
+    assert!(
+        definition
+            .goto_definition(content, Position::new(2, 17), &uri)
+            .is_none()
+    );
+    assert!(
+        definition
+            .goto_definition(content, Position::new(3, 19), &uri)
+            .is_none()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

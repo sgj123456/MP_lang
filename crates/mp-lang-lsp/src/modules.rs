@@ -43,30 +43,48 @@ pub fn module_member_at(tokens: &[Token], line: usize, col: usize) -> Option<(St
         {
             continue;
         }
-        let mut previous = tokens[..index].iter().rev().filter(|token| {
-            !matches!(
-                token.kind,
-                TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
-            )
-        });
+        let previous: Vec<&Token> = tokens[..index]
+            .iter()
+            .rev()
+            .filter(|token| {
+                !matches!(
+                    token.kind,
+                    TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+                )
+            })
+            .collect();
+        let receiver_is_property = previous
+            .get(2)
+            .is_some_and(|token| matches!(token.kind, TokenKind::Dot | TokenKind::Colon));
+        if receiver_is_property {
+            continue;
+        }
         match &token.kind {
             TokenKind::Identifier(member) => {
-                let dot = previous.next()?;
+                let Some(dot) = previous.first() else {
+                    continue;
+                };
                 if !matches!(dot.kind, TokenKind::Dot | TokenKind::Colon) {
                     continue;
                 }
-                let receiver = previous.next()?;
+                let Some(receiver) = previous.get(1) else {
+                    continue;
+                };
                 let TokenKind::Identifier(alias) = &receiver.kind else {
                     continue;
                 };
                 return Some((alias.clone(), member.clone()));
             }
             TokenKind::String(member) => {
-                let bracket = previous.next()?;
+                let Some(bracket) = previous.first() else {
+                    continue;
+                };
                 if !matches!(bracket.kind, TokenKind::LeftBracket) {
                     continue;
                 }
-                let receiver = previous.next()?;
+                let Some(receiver) = previous.get(1) else {
+                    continue;
+                };
                 let TokenKind::Identifier(alias) = &receiver.kind else {
                     continue;
                 };
