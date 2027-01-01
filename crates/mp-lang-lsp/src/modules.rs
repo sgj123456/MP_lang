@@ -155,34 +155,107 @@ fn collect_member_accesses(
     if aliases.is_empty() {
         return;
     }
-    let significant: Vec<&Token> = document
-        .tokens
-        .iter()
-        .filter(|token| {
-            !matches!(
-                token.kind,
-                TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
-            )
-        })
-        .collect();
-    for (index, window) in significant.windows(3).enumerate() {
-        let [receiver, separator, field] = window else {
-            continue;
-        };
-        let receiver_is_property = index > 0
-            && matches!(
-                significant[index - 1].kind,
-                TokenKind::Dot | TokenKind::Colon
-            );
-        if !receiver_is_property
-            && let TokenKind::Identifier(alias) = &receiver.kind
-            && aliases.contains(alias)
-            && matches!(separator.kind, TokenKind::Dot | TokenKind::Colon)
-            && matches!(&field.kind, TokenKind::Identifier(name) if name == member)
-        {
-            push(doc_uri, field.span);
+
+    fn alias_shadowed(name: &str, scopes: &[HashSet<String>]) -> bool {
+        scopes.iter().any(|scope| scope.contains(name))
+    }
+
+    fn walk_stmt_list(
+        stmts: &[Stmt],
+        aliases: &HashSet<String>,
+        member: &str,
+        scopes: &mut Vec<HashSet<String>>,
+        doc_uri: &str,
+        push: &mut impl FnMut(&str, Span),
+    ) {
+        scopes.push(HashSet::new());
+        for stmt in stmts {
+            walk_stmt(stmt, aliases, member, scopes, doc_uri, push);
+        }
+        scopes.pop();
+    }
+
+    fn walk_stmt(
+        stmt: &Stmt,
+        aliases: &HashSet<String>,
+        member: &str,
+        scopes: &mut Vec<HashSet<String>>,
+        doc_uri: &str,
+        push: &mut impl FnMut(&str, Span),
+    ) {
+        match &stmt.kind {
+            StmtKind::Let { name, value, .. } => {
+                walk_expr(value, aliases, member, scopes, doc_uri, push);
+                if let Some(scope) = scopes.last_mut() {
+                    scope.insert(name.clone());
+                }
+            }
+            StmtKind::Function {
+                name, params, body, ..
+            } => {
+                if let Some(scope) = scopes.last_mut() {
+                    scope.insert(name.clone());
+                }
+                scopes.push(params.iter().cloned().collect());
+                walk_expr(body, aliases, member, scopes, doc_uri, push);
+                scopes.pop();
+            }
+            StmtKind::Struct { name, fields, .. } => {
+                if let Some(scope) = scopes.last_mut() {
+                    scope.insert(name.clone());
+                }
+                for (_, default) in fields {
+                    if let Some(expr) = default {
+                        walk_expr(expr, aliases, member, scopes, doc_uri, push);
+                    }
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                walk_expr(expr, aliases, member, scopes, doc_uri, push);
+            }
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
         }
     }
+
+    fn walk_expr(
+        expr: &Expr,
+        aliases: &HashSet<String>,
+        member: &str,
+        scopes: &mut Vec<HashSet<String>>,
+        doc_uri: &str,
+        push: &mut impl FnMut(&str, Span),
+    ) {
+        match &expr.kind {
+            ExprKind::Block(stmts) => {
+                walk_stmt_list(stmts, aliases, member, scopes, doc_uri, push);
+                return;
+            }
+            ExprKind::Lambda { params, body } => {
+                scopes.push(params.iter().cloned().collect());
+                walk_expr(body, aliases, member, scopes, doc_uri, push);
+                scopes.pop();
+                return;
+            }
+            _ => {}
+        }
+        if let ExprKind::GetProperty { object, property } = &expr.kind
+            && property == member
+            && let ExprKind::Variable(alias) = &object.kind
+            && aliases.contains(alias)
+            && !alias_shadowed(alias, scopes)
+        {
+            push(doc_uri, expr.span);
+        }
+        for child in expr.children() {
+            walk_expr(child, aliases, member, scopes, doc_uri, push);
+        }
+    }
+
+    let mut scopes = Vec::new();
+    walk_stmt_list(&document.ast, &aliases, member, &mut scopes, doc_uri, push);
 }
 
 /// Collect `(path, alias)` bindings for all `import` statements in `ast`.

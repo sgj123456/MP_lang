@@ -1703,3 +1703,43 @@ fn completion_import_path_returns_empty_without_matches() {
     assert!(unsaved.is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_references_ignore_shadowed_alias_in_importer() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_importer_shadow_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap()).unwrap();
+    let main_content = "import \"lib.mp\" as lib\nlet a = lib.value\nfn f(lib) {\n    return lib.value\n}\nfn g() {\n    let lib = { \"value\": 2 }\n    return lib.value\n}\n";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), main_content.to_string());
+
+    let locations = MpDefinition::new()
+        .references_workspace(main_content, Position::new(1, 12), &main_uri, &docs)
+        .expect("module references");
+    let main_refs: Vec<_> = locations
+        .iter()
+        .filter(|loc| loc.uri.to_string() == main_uri)
+        .map(|loc| loc.range.start.line)
+        .collect();
+    assert_eq!(main_refs, vec![1], "{locations:?}");
+
+    let edit = MpRename::new()
+        .rename_workspace(
+            main_content,
+            Position::new(1, 12),
+            "renamed",
+            &main_uri,
+            &docs,
+        )
+        .expect("module rename");
+    let changes = edit.changes.unwrap();
+    let main_edits = &changes[&main_uri.parse().unwrap()];
+    assert_eq!(main_edits.len(), 1, "{main_edits:?}");
+    assert_eq!(main_edits[0].range.start.line, 1);
+    assert!(changes.contains_key(&module_uri));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
