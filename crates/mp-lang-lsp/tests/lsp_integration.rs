@@ -650,3 +650,80 @@ async fn workspace_symbols_include_disk_files_from_workspace_folders() {
     request(&mut service, "shutdown", json!(null), 3).await;
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn workspace_folders_capability_and_dynamic_changes_update_symbol_roots() {
+    let base =
+        std::env::temp_dir().join(format!("mp_lsp_ws_folders_dynamic_{}", std::process::id()));
+    let first = base.join("first");
+    let second = base.join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(first.join("a.mp"), "fn first_fn() { return 1 }\n").unwrap();
+    std::fs::write(second.join("b.mp"), "fn second_fn() { return 2 }\n").unwrap();
+    let first_uri = tower_lsp_server::ls_types::Uri::from_file_path(first.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let second_uri =
+        tower_lsp_server::ls_types::Uri::from_file_path(second.canonicalize().unwrap())
+            .unwrap()
+            .to_string();
+
+    let mut service = service_with_drained_client();
+    let initialized = request(
+        &mut service,
+        "initialize",
+        json!({
+            "capabilities": {},
+            "workspaceFolders": [{"uri": first_uri, "name": "first"}]
+        }),
+        1,
+    )
+    .await;
+    assert_eq!(
+        initialized["capabilities"]["workspace"]["workspaceFolders"]["supported"],
+        true
+    );
+    assert_eq!(
+        initialized["capabilities"]["workspace"]["workspaceFolders"]["changeNotifications"],
+        true
+    );
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+
+    let initial = request(&mut service, "workspace/symbol", json!({"query": ""}), 2).await;
+    let names: Vec<&str> = initial
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|symbol| symbol["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"first_fn") && !names.contains(&"second_fn"),
+        "{names:?}"
+    );
+
+    notify(
+        &mut service,
+        "workspace/didChangeWorkspaceFolders",
+        json!({
+            "event": {
+                "added": [{"uri": second_uri, "name": "second"}],
+                "removed": [{"uri": first_uri, "name": "first"}]
+            }
+        }),
+    )
+    .await;
+    let updated = request(&mut service, "workspace/symbol", json!({"query": ""}), 3).await;
+    let names: Vec<&str> = updated
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|symbol| symbol["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"second_fn") && !names.contains(&"first_fn"),
+        "{names:?}"
+    );
+    request(&mut service, "shutdown", json!(null), 4).await;
+    std::fs::remove_dir_all(&base).unwrap();
+}

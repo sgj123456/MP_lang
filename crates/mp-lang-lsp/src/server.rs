@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -91,6 +91,13 @@ impl LanguageServer for MpLanguageServer {
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 document_highlight_provider: Some(OneOf::Left(true)),
                 document_symbol_provider: Some(OneOf::Left(true)),
+                workspace: Some(WorkspaceServerCapabilities {
+                    workspace_folders: Some(WorkspaceFoldersServerCapabilities {
+                        supported: Some(true),
+                        change_notifications: Some(OneOf::Left(true)),
+                    }),
+                    file_operations: None,
+                }),
                 definition_provider: Some(OneOf::Left(true)),
                 references_provider: Some(OneOf::Left(true)),
                 workspace_symbol_provider: Some(OneOf::Left(true)),
@@ -116,6 +123,30 @@ impl LanguageServer for MpLanguageServer {
         self.client
             .log_message(MessageType::INFO, "MP Language Server initialized!")
             .await;
+    }
+
+    async fn did_change_workspace_folders(&self, params: DidChangeWorkspaceFoldersParams) {
+        let removed: HashSet<PathBuf> = params
+            .event
+            .removed
+            .into_iter()
+            .filter_map(|folder| folder.uri.to_file_path().map(|path| path.into_owned()))
+            .map(|path| path.canonicalize().unwrap_or(path))
+            .collect();
+        let mut roots = self.workspace_roots.write().await;
+        if !removed.is_empty() {
+            roots.retain(|root| {
+                !removed.contains(&root.canonicalize().unwrap_or_else(|_| root.clone()))
+            });
+        }
+        for folder in params.event.added {
+            if let Some(path) = folder.uri.to_file_path() {
+                let path = path.into_owned();
+                if !roots.contains(&path) {
+                    roots.push(path);
+                }
+            }
+        }
     }
 
     async fn shutdown(&self) -> Result<()> {

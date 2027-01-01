@@ -129,6 +129,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `formatting` 声明 `documentFormattingProvider`，调用 `MpFormatting::document_formatting`。
 - `range_formatting` 声明 `documentRangeFormattingProvider`：按行范围截取完整行，剥离公共缩进后由 `mp_lang_formatter::format_code` 格式化并恢复缩进；选区无法独立解析时返回空结果，不产生破坏性编辑。
 - 实现 `workspace/symbol`（trait 方法名 `symbol`），跨所有打开的文档及工作区根目录下的 `.mp` 文件搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
+- 声明 `workspace.workspaceFolders` 支持（`supported: true`、`changeNotifications: true`），处理 `workspace/didChangeWorkspaceFolders` 动态增删工作区根目录，供 `workspace/symbol` 磁盘扫描使用。
 
 ## 5. 与核心库的一致性清单
 
