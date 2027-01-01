@@ -68,6 +68,20 @@ pub fn eval_with_env(
     eval_program(&ast, env, &mut ctx)
 }
 
+/// Evaluate `ast` in an existing environment while sharing `ctx` with previous
+/// evaluations. Used by the REPL so module cache and base directory persist
+/// across input lines.
+pub fn eval_with_env_and_ctx(
+    ast: Vec<Stmt>,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    ctx.function_depth = 0;
+    ctx.loop_depth = 0;
+    ctx.struct_depth = 0;
+    eval_program(&ast, env, ctx)
+}
+
 fn eval_program(
     ast: &[Stmt],
     env: &Rc<RefCell<Environment>>,
@@ -1194,6 +1208,41 @@ mod module_tests {
         assert_eq!(ctx.function_depth, 3);
         assert_eq!(ctx.loop_depth, 2);
         assert_eq!(ctx.struct_depth, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn persistent_context_reuses_module_cache_across_evaluations() {
+        let dir = std::env::temp_dir().join(format!("mp-lang-repl-ctx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("state.mp"), "let count = 1\n").unwrap();
+        let parse = |source: &str| {
+            let (tokens, errors) = crate::lexer::tokenize_with_errors(source);
+            assert!(errors.is_empty(), "{errors:?}");
+            let (ast, errors) = crate::parser::parse_with_errors(tokens);
+            assert!(errors.is_empty(), "{errors:?}");
+            ast
+        };
+        let env = Rc::new(RefCell::new(Environment::new_root()));
+        let mut ctx = EvalContext {
+            module_base_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+
+        eval_with_env_and_ctx(
+            parse("import \"state.mp\" as first\nfirst.count = 9\n"),
+            &env,
+            &mut ctx,
+        )
+        .unwrap();
+        let value = eval_with_env_and_ctx(
+            parse("import \"state.mp\" as second\nsecond.count"),
+            &env,
+            &mut ctx,
+        )
+        .unwrap();
+        assert_eq!(value, Value::Number(Number::Int(9)));
+        assert_eq!(ctx.module_cache.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

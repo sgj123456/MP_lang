@@ -116,7 +116,7 @@ mp
 |---------|-------------------------|
 | `exit`  | Exit the REPL           |
 | `help`  | Show available commands |
-| `clear` | Clear the environment   |
+| `clear` | Clear environment/cache |
 
 ## Examples
 

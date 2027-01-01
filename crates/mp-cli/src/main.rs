@@ -219,6 +219,15 @@ fn run_lint(args: &[String]) -> ExitCode {
 }
 
 pub fn handle_command(cmd: &str, env: &Rc<RefCell<Environment>>) -> bool {
+    let mut ctx = mp_lang::runtime::eval::EvalContext::default();
+    handle_command_with_context(cmd, env, &mut ctx)
+}
+
+pub fn handle_command_with_context(
+    cmd: &str,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut mp_lang::runtime::eval::EvalContext,
+) -> bool {
     match cmd {
         "exit" => return false,
         "help" => {
@@ -229,6 +238,11 @@ pub fn handle_command(cmd: &str, env: &Rc<RefCell<Environment>>) -> bool {
         }
         "clear" => {
             *env.borrow_mut() = mp_lang::Environment::new_root();
+            ctx.module_cache.clear();
+            ctx.call_depth = 0;
+            ctx.function_depth = 0;
+            ctx.loop_depth = 0;
+            ctx.struct_depth = 0;
             println!("Environment cleared.");
         }
         _ => {
@@ -246,7 +260,7 @@ pub fn handle_command(cmd: &str, env: &Rc<RefCell<Environment>>) -> bool {
                 }
                 return true;
             }
-            match mp_lang::runtime::eval::eval_with_env(ast, env) {
+            match mp_lang::runtime::eval::eval_with_env_and_ctx(ast, env, ctx) {
                 Ok(mp_lang::Value::Nil) => {}
                 Ok(result) => println!("=> {result}"),
                 Err(e) => eprintln!("{}", format_repl_error(cmd, &e)),
@@ -273,6 +287,10 @@ pub fn run_repl() -> Result<(), Box<dyn std::error::Error>> {
         highlighter: MatchingBracketHighlighter::new(),
     }));
     let env = Rc::new(RefCell::new(mp_lang::Environment::new_root()));
+    let mut ctx = mp_lang::runtime::eval::EvalContext {
+        module_base_dir: std::env::current_dir().ok(),
+        ..Default::default()
+    };
 
     loop {
         let readline = rl.readline(">> ");
@@ -283,7 +301,7 @@ pub fn run_repl() -> Result<(), Box<dyn std::error::Error>> {
                     continue;
                 }
                 rl.add_history_entry(trimmed)?;
-                if !handle_command(trimmed, &env) {
+                if !handle_command_with_context(trimmed, &env, &mut ctx) {
                     break;
                 }
             }
