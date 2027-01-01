@@ -643,8 +643,9 @@ fn collect_binding_fields(
             StmtKind::Function {
                 name_span, body, ..
             } => {
-                let _ = name_span;
-                collect_binding_fields_expr(body, position, structs, bindings);
+                if defined_before(*name_span, position) && !defined_before(body.span, position) {
+                    collect_binding_fields_expr(body, position, structs, bindings);
+                }
             }
             StmtKind::Struct { fields, .. } => {
                 for (_, default) in fields {
@@ -672,7 +673,14 @@ fn collect_binding_fields_expr(
 ) {
     match &expr.kind {
         ExprKind::Block(stmts) => {
-            collect_binding_fields(stmts, position, structs, bindings);
+            if !defined_before(expr.span, position) {
+                collect_binding_fields(stmts, position, structs, bindings);
+            }
+        }
+        ExprKind::Lambda { body, .. } => {
+            if defined_before(expr.span, position) && !defined_before(body.span, position) {
+                collect_binding_fields_expr(body, position, structs, bindings);
+            }
         }
         _ => {
             for child in expr.children() {

@@ -2075,3 +2075,19 @@ fn module_member_rename_ignores_shadowed_reference_position() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn field_completion_does_not_leak_bindings_across_scopes() {
+    let content = "struct Point { x, y }\nfn f() {\n    let p = Point(1, 2)\n}\np.";
+    let outside = MpCompleter::new().complete(content, Position::new(4, 2));
+    assert!(
+        outside
+            .iter()
+            .all(|item| item.label != "x" && item.label != "y")
+    );
+
+    let inside_content = "struct Point { x, y }\nfn f() {\n    let p = Point(1, 2)\n    p.\n}";
+    let inside = MpCompleter::new().complete(inside_content, Position::new(3, 6));
+    let labels: Vec<_> = inside.iter().map(|item| item.label.as_str()).collect();
+    assert!(labels.contains(&"x") && labels.contains(&"y"), "{labels:?}");
+}
