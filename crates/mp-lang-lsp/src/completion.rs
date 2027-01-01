@@ -63,7 +63,7 @@ impl MpCompleter {
 
         if content.is_empty() {
             items.extend(self.get_keyword_completions());
-            items.extend(self.get_builtin_function_completions());
+            items.extend(self.get_builtin_function_completions(&HashSet::new()));
             return items;
         }
 
@@ -75,9 +75,14 @@ impl MpCompleter {
         let char_index = utf16_column_to_char_index(current_line, position.character);
 
         if char_index == 0 || current_line.is_empty() {
+            let variable_items = self.get_variable_completions(content, position);
+            let shadowed: HashSet<String> = variable_items
+                .iter()
+                .map(|item| item.label.clone())
+                .collect();
             items.extend(self.get_keyword_completions());
-            items.extend(self.get_builtin_function_completions());
-            items.extend(self.get_variable_completions(content, position));
+            items.extend(self.get_builtin_function_completions(&shadowed));
+            items.extend(variable_items);
             return items;
         }
 
@@ -153,11 +158,16 @@ impl MpCompleter {
             .unwrap_or(0);
 
         let current_word = &before_cursor[word_start..];
+        let variable_items = self.get_variable_completions(content, position);
+        let shadowed: HashSet<String> = variable_items
+            .iter()
+            .map(|item| item.label.clone())
+            .collect();
 
         if current_word.is_empty() || current_word.ends_with(':') || current_word.ends_with('.') {
             items.extend(self.get_keyword_completions());
-            items.extend(self.get_builtin_function_completions());
-            items.extend(self.get_variable_completions(content, position));
+            items.extend(self.get_builtin_function_completions(&shadowed));
+            items.extend(variable_items);
         } else {
             let current_word_lower = current_word.to_lowercase();
 
@@ -173,8 +183,9 @@ impl MpCompleter {
             }
 
             for spec in BUILTINS {
-                if spec.name.starts_with(&current_word_lower)
-                    || spec.name.to_lowercase().starts_with(&current_word_lower)
+                if (!shadowed.contains(spec.name))
+                    && (spec.name.starts_with(&current_word_lower)
+                        || spec.name.to_lowercase().starts_with(&current_word_lower))
                 {
                     items.push(CompletionItem {
                         label: spec.name.to_string(),
@@ -185,7 +196,7 @@ impl MpCompleter {
                     });
                 }
             }
-            for item in self.get_variable_completions(content, position) {
+            for item in variable_items {
                 if item.label.to_lowercase().starts_with(&current_word_lower) {
                     items.push(item);
                 }
@@ -272,9 +283,10 @@ impl MpCompleter {
             .collect()
     }
 
-    fn get_builtin_function_completions(&self) -> Vec<CompletionItem> {
+    fn get_builtin_function_completions(&self, shadowed: &HashSet<String>) -> Vec<CompletionItem> {
         BUILTINS
             .iter()
+            .filter(|spec| !shadowed.contains(spec.name))
             .map(|spec| CompletionItem {
                 label: spec.name.to_string(),
                 kind: Some(CompletionItemKind::FUNCTION),

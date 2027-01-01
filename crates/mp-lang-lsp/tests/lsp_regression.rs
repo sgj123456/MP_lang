@@ -2320,6 +2320,26 @@ fn hover_does_not_resolve_properties_as_builtins_or_aliases() {
 }
 
 #[test]
+fn completion_does_not_duplicate_shadowed_builtin_names() {
+    let content = "let len = 1\nle";
+    let items = MpCompleter::new().complete(content, Position::new(1, 2));
+    let len_items: Vec<_> = items.iter().filter(|item| item.label == "len").collect();
+    assert_eq!(len_items.len(), 1, "{items:?}");
+    assert_eq!(len_items[0].detail.as_deref(), Some("int"));
+
+    let function = "fn print(x) { return x }\npri";
+    let items = MpCompleter::new().complete(function, Position::new(1, 3));
+    let print_items: Vec<_> = items.iter().filter(|item| item.label == "print").collect();
+    assert_eq!(print_items.len(), 1, "{items:?}");
+    assert!(
+        print_items[0]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("fn(x)"))
+    );
+}
+
+#[test]
 fn hover_does_not_describe_builtin_for_shadowed_local() {
     let content = "let print = 1\nprint(1)\n";
     let hover = MpHover::new()
