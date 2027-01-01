@@ -300,8 +300,8 @@ fn collect_import_path_diagnostics(
 
     let mut imports = Vec::new();
     collect_imports(ast, &mut imports);
-    let mut module_exports_by_alias: HashMap<String, Option<HashSet<String>>> = HashMap::new();
-    for (alias, path, path_span) in &imports {
+    let mut exports_by_path: HashMap<String, Option<HashSet<String>>> = HashMap::new();
+    for (_alias, path, path_span) in &imports {
         let exports = resolve_import_path(path, uri).map(|resolved| {
             let module_uri = Uri::from_file_path(&resolved).map(|uri| uri.to_string());
             let source = module_uri
@@ -319,7 +319,7 @@ fn collect_import_path_diagnostics(
                 ..Default::default()
             });
         }
-        module_exports_by_alias.insert(alias.clone(), exports.flatten());
+        exports_by_path.insert(path.clone(), exports.flatten());
     }
 
     fn alias_shadowed(name: &str, shadowed_scopes: &[HashSet<String>]) -> bool {
@@ -330,11 +330,12 @@ fn collect_import_path_diagnostics(
         stmt: &Stmt,
         shadowed_scopes: &mut Vec<HashSet<String>>,
         diagnostics: &mut Vec<Diagnostic>,
-        module_exports_by_alias: &HashMap<String, Option<HashSet<String>>>,
+        exports_by_path: &HashMap<String, Option<HashSet<String>>>,
+        ast: &[Stmt],
     ) {
         match &stmt.kind {
             StmtKind::Let { name, value, .. } => {
-                walk_expr(value, shadowed_scopes, diagnostics, module_exports_by_alias);
+                walk_expr(value, shadowed_scopes, diagnostics, exports_by_path, ast);
                 if let Some(scope) = shadowed_scopes.last_mut() {
                     scope.insert(name.clone());
                 }
@@ -346,7 +347,7 @@ fn collect_import_path_diagnostics(
                     scope.insert(name.clone());
                 }
                 shadowed_scopes.push(params.iter().cloned().collect());
-                walk_expr(body, shadowed_scopes, diagnostics, module_exports_by_alias);
+                walk_expr(body, shadowed_scopes, diagnostics, exports_by_path, ast);
                 shadowed_scopes.pop();
             }
             StmtKind::Struct { name, fields, .. } => {
@@ -355,12 +356,12 @@ fn collect_import_path_diagnostics(
                 }
                 for (_, default) in fields {
                     if let Some(expr) = default {
-                        walk_expr(expr, shadowed_scopes, diagnostics, module_exports_by_alias);
+                        walk_expr(expr, shadowed_scopes, diagnostics, exports_by_path, ast);
                     }
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                walk_expr(expr, shadowed_scopes, diagnostics, module_exports_by_alias);
+                walk_expr(expr, shadowed_scopes, diagnostics, exports_by_path, ast);
             }
             StmtKind::Import { .. }
             | StmtKind::Break
@@ -373,11 +374,12 @@ fn collect_import_path_diagnostics(
         stmts: &[Stmt],
         shadowed_scopes: &mut Vec<HashSet<String>>,
         diagnostics: &mut Vec<Diagnostic>,
-        module_exports_by_alias: &HashMap<String, Option<HashSet<String>>>,
+        exports_by_path: &HashMap<String, Option<HashSet<String>>>,
+        ast: &[Stmt],
     ) {
         shadowed_scopes.push(HashSet::new());
         for stmt in stmts {
-            walk_stmt(stmt, shadowed_scopes, diagnostics, module_exports_by_alias);
+            walk_stmt(stmt, shadowed_scopes, diagnostics, exports_by_path, ast);
         }
         shadowed_scopes.pop();
     }
@@ -386,41 +388,47 @@ fn collect_import_path_diagnostics(
         expr: &Expr,
         shadowed_scopes: &mut Vec<HashSet<String>>,
         diagnostics: &mut Vec<Diagnostic>,
-        module_exports_by_alias: &HashMap<String, Option<HashSet<String>>>,
+        exports_by_path: &HashMap<String, Option<HashSet<String>>>,
+        ast: &[Stmt],
     ) {
         match &expr.kind {
             ExprKind::Block(stmts) => {
-                walk_stmt_list(stmts, shadowed_scopes, diagnostics, module_exports_by_alias);
+                walk_stmt_list(stmts, shadowed_scopes, diagnostics, exports_by_path, ast);
                 return;
             }
             ExprKind::Lambda { params, body } => {
                 shadowed_scopes.push(params.iter().cloned().collect());
-                walk_expr(body, shadowed_scopes, diagnostics, module_exports_by_alias);
+                walk_expr(body, shadowed_scopes, diagnostics, exports_by_path, ast);
                 shadowed_scopes.pop();
                 return;
             }
             _ => {}
         }
+        let member_missing = |name: &str, property: &str, span: Span| {
+            if alias_shadowed(name, shadowed_scopes) {
+                return None;
+            }
+            let position = Position::new(
+                span.line.saturating_sub(1) as u32,
+                span.column.saturating_sub(1) as u32,
+            );
+            let import_path = crate::shared::find_import_path_for_alias_at(ast, name, position)?;
+            let exports = exports_by_path.get(&import_path)?.as_ref()?;
+            (!exports.contains(property)).then_some((name.to_string(), property.to_string(), span))
+        };
         let missing_member = match &expr.kind {
             ExprKind::GetProperty { object, property } => {
-                if let ExprKind::Variable(name) = &object.kind
-                    && !alias_shadowed(name, shadowed_scopes)
-                    && let Some(Some(exports)) = module_exports_by_alias.get(name)
-                    && !exports.contains(property)
-                {
-                    Some((name.as_str(), property.as_str(), expr.span))
+                if let ExprKind::Variable(name) = &object.kind {
+                    member_missing(name, property, expr.span)
                 } else {
                     None
                 }
             }
             ExprKind::Index { object, index } => {
                 if let ExprKind::Variable(name) = &object.kind
-                    && !alias_shadowed(name, shadowed_scopes)
                     && let ExprKind::String(property) = &index.kind
-                    && let Some(Some(exports)) = module_exports_by_alias.get(name)
-                    && !exports.contains(property)
                 {
-                    Some((name.as_str(), property.as_str(), index.start_span()))
+                    member_missing(name, property, index.start_span())
                 } else {
                     None
                 }
@@ -438,7 +446,7 @@ fn collect_import_path_diagnostics(
             });
         }
         for child in expr.children() {
-            walk_expr(child, shadowed_scopes, diagnostics, module_exports_by_alias);
+            walk_expr(child, shadowed_scopes, diagnostics, exports_by_path, ast);
         }
     }
 
@@ -447,7 +455,8 @@ fn collect_import_path_diagnostics(
         ast,
         &mut shadowed_scopes,
         diagnostics,
-        &module_exports_by_alias,
+        &exports_by_path,
+        ast,
     );
 }
 

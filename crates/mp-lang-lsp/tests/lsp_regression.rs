@@ -1570,6 +1570,34 @@ fn diagnostics_ignore_shadowed_module_alias_in_member_access() {
 }
 
 #[test]
+fn diagnostics_resolve_module_exports_by_innermost_import_scope() {
+    let dir =
+        std::env::temp_dir().join(format!("mp_lsp_diag_scoped_import_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.mp"), "let alpha = 1\n").unwrap();
+    std::fs::write(dir.join("b.mp"), "let beta = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    std::fs::write(
+        &main_path,
+        "import \"a.mp\" as lib\nfn f() {\n    import \"b.mp\" as lib\n    let x = lib.beta\n    let y = lib.alpha\n}\nlet z = lib.alpha\n",
+    )
+    .unwrap();
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let diagnostics = MpDiagnostics::new().analyze_with_uri(
+        &std::fs::read_to_string(&main_path).unwrap(),
+        Some(&main_uri),
+    );
+    let member_diags: Vec<_> = diagnostics
+        .0
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .collect();
+    assert_eq!(member_diags.len(), 1, "{member_diags:?}");
+    assert_eq!(member_diags[0].range.start.line, 4);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn completion_inside_import_string_supports_directories() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_import_dirs_{}", std::process::id()));
     let modules = dir.join("modules");
