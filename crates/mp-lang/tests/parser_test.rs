@@ -264,6 +264,22 @@ mod import_tests {
     };
 
     #[test]
+    fn malformed_imports_report_errors_without_panicking() {
+        for source in [
+            "import",
+            "import 123 as lib",
+            "import \"lib.mp\"",
+            "import \"lib.mp\" as",
+            "import \"lib.mp\" as 42",
+        ] {
+            let (tokens, _) = tokenize_with_errors(source);
+            let (ast, errors) = mp_lang::parser::parse_with_errors(tokens);
+            assert!(!errors.is_empty(), "expected parser error for {source:?}");
+            let _ = ast;
+        }
+    }
+
+    #[test]
     fn parses_import_with_alias() {
         let (tokens, errors) = tokenize_with_errors("import \"lib/math.mp\" as math");
         assert!(errors.is_empty());
