@@ -3069,6 +3069,85 @@ fn code_action_removes_unused_import_with_semicolon() {
 }
 
 #[test]
+fn code_action_removes_only_unused_import_statement() {
+    let dir = std::env::temp_dir().join(format!(
+        "mp_lsp_remove_import_partial_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let content = "import \"lib.mp\" as first; import \"lib.mp\" as second\nlet x = 1\n";
+    std::fs::write(&main_path, content).unwrap();
+    let main_uri = Uri::from_file_path(main_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&main_uri));
+    let unused: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| {
+            d.code == Some(NumberOrString::String("MP016".to_string())) && d.range.start.line == 0
+        })
+        .collect();
+    assert_eq!(unused.len(), 2, "{diagnostics:?}");
+    let actions =
+        MpCodeActions::new().code_actions(content, &main_uri, std::slice::from_ref(unused[0]));
+    let edit = actions[0]
+        .edit
+        .as_ref()
+        .unwrap()
+        .changes
+        .as_ref()
+        .unwrap()
+        .get(&main_uri.parse().unwrap())
+        .unwrap()[0]
+        .clone();
+    assert_eq!(edit.range.start, Position::new(0, 0));
+    assert_eq!(edit.range.end, Position::new(0, 25));
+    let chars: Vec<char> = content.chars().collect();
+    let start = edit.range.start.character as usize;
+    let end = edit.range.end.character as usize;
+    let edited: String = chars[..start]
+        .iter()
+        .chain(edit.new_text.chars().collect::<Vec<_>>().iter())
+        .chain(chars[end..].iter())
+        .collect();
+    assert!(edited.contains("import \"lib.mp\" as second"), "{edited}");
+
+    let comment_content = "import \"lib.mp\" as unused // keep\nlet x = 1\n";
+    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(comment_content, Some(&main_uri));
+    let unused = diagnostics
+        .iter()
+        .find(|d| {
+            d.code == Some(NumberOrString::String("MP016".to_string())) && d.range.start.line == 0
+        })
+        .unwrap();
+    let actions =
+        MpCodeActions::new().code_actions(comment_content, &main_uri, std::slice::from_ref(unused));
+    let edit = actions[0]
+        .edit
+        .as_ref()
+        .unwrap()
+        .changes
+        .as_ref()
+        .unwrap()
+        .get(&main_uri.parse().unwrap())
+        .unwrap()[0]
+        .clone();
+    let chars: Vec<char> = comment_content.chars().collect();
+    let start = edit.range.start.character as usize;
+    let end = edit.range.end.character as usize;
+    let edited: String = chars[..start]
+        .iter()
+        .chain(edit.new_text.chars().collect::<Vec<_>>().iter())
+        .chain(chars[end..].iter())
+        .collect();
+    assert!(edited.contains("// keep"), "{edited}");
+    assert!(!edited.contains("import"), "{edited}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn folding_ranges_include_multiline_comments() {
     use mp_lang_lsp::folding::MpFoldingRanges;
     let content = "/* first\nsecond\nthird */\nfn f() {\n    return 1\n}\n";

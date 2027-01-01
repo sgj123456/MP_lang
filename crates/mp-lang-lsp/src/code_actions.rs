@@ -137,25 +137,52 @@ fn unused_import_edit(
 ) -> Option<(String, WorkspaceEdit)> {
     let line = diagnostic.range.start.line as usize + 1;
     let col = diagnostic.range.start.character as usize + 1;
-    let alias = find_import_alias_at(&document.ast, line, col)?;
+    let tokens = &document.tokens;
+    let alias_index = tokens.iter().position(|token| {
+        token.span.line == line
+            && token.span.column == col
+            && matches!(token.kind, TokenKind::Identifier(_))
+    })?;
+    let TokenKind::Identifier(alias) = &tokens[alias_index].kind else {
+        return None;
+    };
+    let import_index = (0..alias_index).rev().find(|&index| {
+        let token = &tokens[index];
+        token.span.line == line && matches!(token.kind, TokenKind::Import)
+    })?;
+    let import_token = &tokens[import_index];
+    let alias_token = &tokens[alias_index];
+    let start_character = import_token.span.column.saturating_sub(1) as u32;
+    let mut end_character =
+        alias_token.span.column.saturating_sub(1) as u32 + alias_token.width() as u32;
+    if let Some(next) = tokens.get(alias_index + 1)
+        && next.span.line == line
+        && matches!(next.kind, TokenKind::Semicolon)
+    {
+        end_character += next.width() as u32;
+    }
     let line_index = diagnostic.range.start.line as usize;
     let line_text = content.split('\n').nth(line_index)?;
-    let trimmed = line_text.trim();
-    let statement = trimmed
-        .strip_suffix(';')
-        .map(str::trim_end)
-        .unwrap_or(trimmed);
-    if !statement.starts_with("import \"") || !statement.ends_with(&format!(" as {alias}")) {
-        return None;
-    }
-    let start = Position::new(diagnostic.range.start.line, 0);
+    let start_char_index = utf16_column_to_char_index(line_text, start_character);
+    let end_char_index = utf16_column_to_char_index(line_text, end_character);
+    let before: String = line_text.chars().take(start_char_index).collect();
+    let after: String = line_text.chars().skip(end_char_index).collect();
+    let whole_line = before.trim().is_empty() && after.trim().is_empty();
     let has_newline = content.split('\n').nth(line_index + 1).is_some();
-    let end = if has_newline {
-        Position::new(diagnostic.range.start.line + 1, 0)
+    let (start, end) = if whole_line {
+        let end = if has_newline {
+            Position::new(diagnostic.range.start.line + 1, 0)
+        } else {
+            Position::new(
+                diagnostic.range.start.line,
+                line_text.encode_utf16().count() as u32,
+            )
+        };
+        (Position::new(diagnostic.range.start.line, 0), end)
     } else {
-        Position::new(
-            diagnostic.range.start.line,
-            line_text.encode_utf16().count() as u32,
+        (
+            Position::new(diagnostic.range.start.line, start_character),
+            Position::new(diagnostic.range.start.line, end_character),
         )
     };
     let parsed_uri: tower_lsp_server::ls_types::Uri = uri.parse().ok()?;
@@ -174,54 +201,6 @@ fn unused_import_edit(
             ..Default::default()
         },
     ))
-}
-
-fn find_import_alias_at(ast: &[Stmt], line: usize, col: usize) -> Option<String> {
-    fn in_expr(expr: &Expr, line: usize, col: usize) -> Option<String> {
-        if let ExprKind::Block(stmts) = &expr.kind
-            && let Some(alias) = find_import_alias_at(stmts, line, col)
-        {
-            return Some(alias);
-        }
-        expr.children()
-            .into_iter()
-            .find_map(|child| in_expr(child, line, col))
-    }
-    for stmt in ast {
-        match &stmt.kind {
-            StmtKind::Import {
-                alias, alias_span, ..
-            } if alias_span.line == line && alias_span.column == col => {
-                return Some(alias.clone());
-            }
-            StmtKind::Let { value, .. } => {
-                if let Some(alias) = in_expr(value, line, col) {
-                    return Some(alias);
-                }
-            }
-            StmtKind::Function { body, .. } => {
-                if let Some(alias) = in_expr(body, line, col) {
-                    return Some(alias);
-                }
-            }
-            StmtKind::Struct { fields, .. } => {
-                for (_, default) in fields {
-                    if let Some(expr) = default
-                        && let Some(alias) = in_expr(expr, line, col)
-                    {
-                        return Some(alias);
-                    }
-                }
-            }
-            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                if let Some(alias) = in_expr(expr, line, col) {
-                    return Some(alias);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 fn missing_module_edit(
