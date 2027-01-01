@@ -3,7 +3,7 @@ use mp_lang_lsp::{
     diagnostics::MpDiagnostics, hover::MpHover, inlay_hint::MpInlayHints, rename::MpRename,
     signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
-use tower_lsp_server::ls_types::{NumberOrString, Position, Uri};
+use tower_lsp_server::ls_types::{CompletionTextEdit, NumberOrString, Position, Uri};
 
 #[test]
 fn diagnostics_do_not_duplicate_lexer_errors() {
@@ -1551,5 +1551,41 @@ fn diagnostics_ignore_shadowed_module_alias_in_member_access() {
         .collect();
     assert_eq!(alias_diags.len(), 1);
     assert_eq!(alias_diags[0].range.start.line, 4);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn completion_inside_import_string_supports_directories() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_dirs_{}", std::process::id()));
+    let modules = dir.join("modules");
+    std::fs::create_dir_all(&modules).unwrap();
+    std::fs::write(modules.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+
+    let directories =
+        MpCompleter::new().complete_with_uri("import \"./", Position::new(0, 10), Some(&uri));
+    assert_eq!(directories.len(), 1);
+    assert_eq!(directories[0].label, "modules/");
+    let CompletionTextEdit::Edit(edit) = directories[0].text_edit.as_ref().unwrap() else {
+        panic!("expected plain text edit");
+    };
+    assert_eq!(edit.new_text, "./modules/");
+    assert_eq!(edit.range.start, Position::new(0, 8));
+    assert_eq!(edit.range.end, Position::new(0, 10));
+
+    let files = MpCompleter::new().complete_with_uri(
+        "import \"./modules/",
+        Position::new(0, 18),
+        Some(&uri),
+    );
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].label, "lib.mp");
+    let CompletionTextEdit::Edit(edit) = files[0].text_edit.as_ref().unwrap() else {
+        panic!("expected plain text edit");
+    };
+    assert_eq!(edit.new_text, "./modules/lib.mp");
+    assert_eq!(edit.range.start, Position::new(0, 8));
+
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -69,8 +69,8 @@ impl MpCompleter {
         // panics on non-ASCII source such as Chinese identifiers/comments.
         let before_cursor: String = current_line.chars().take(char_index).collect();
 
-        if let Some(prefix) = import_path_prefix(&before_cursor) {
-            let modules = self.get_import_path_completions(prefix, uri);
+        if let Some((prefix, replace_start)) = import_path_prefix(&before_cursor) {
+            let modules = self.get_import_path_completions(prefix, replace_start, position, uri);
             if !modules.is_empty() {
                 return modules;
             }
@@ -307,27 +307,78 @@ impl MpCompleter {
         module_export_completions(&module_document.ast)
     }
 
-    fn get_import_path_completions(&self, prefix: &str, uri: Option<&str>) -> Vec<CompletionItem> {
-        let Some(dir) = uri.and_then(document_directory) else {
+    fn get_import_path_completions(
+        &self,
+        prefix: &str,
+        replace_start: u32,
+        position: Position,
+        uri: Option<&str>,
+    ) -> Vec<CompletionItem> {
+        let Some(base) = uri.and_then(document_directory) else {
             return Vec::new();
         };
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let (dir_part, file_prefix) = match prefix.rfind('/') {
+            Some(index) => prefix.split_at(index + 1),
+            None => ("", prefix),
+        };
+        let directory = if dir_part.is_empty() {
+            base
+        } else {
+            let requested = std::path::Path::new(dir_part);
+            if requested.is_absolute() {
+                requested.to_path_buf()
+            } else {
+                base.join(requested)
+            }
+        };
+        let Ok(entries) = std::fs::read_dir(directory) else {
             return Vec::new();
         };
-        let mut names: Vec<String> = entries
-            .filter_map(|entry| entry.ok())
-            .filter(|entry| entry.path().is_file())
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .filter(|name| name.ends_with(".mp") && name.starts_with(prefix))
-            .collect();
-        names.sort();
-        names
+        let range = Range::new(Position::new(position.line, replace_start), position);
+        let mut candidates: Vec<(String, CompletionItemKind, &'static str)> = Vec::new();
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let Some(name) = entry.file_name().into_string().ok() else {
+                continue;
+            };
+            if name.starts_with(file_prefix) {
+                let is_dir = entry.path().is_dir();
+                if is_dir {
+                    candidates.push((
+                        format!("{dir_part}{name}/"),
+                        CompletionItemKind::FOLDER,
+                        "Module directory",
+                    ));
+                } else if name.ends_with(".mp") {
+                    candidates.push((
+                        format!("{dir_part}{name}"),
+                        CompletionItemKind::FILE,
+                        "MP module",
+                    ));
+                }
+            }
+        }
+        candidates.sort_by(|a, b| a.0.cmp(&b.0));
+        candidates
             .into_iter()
-            .map(|name| CompletionItem {
-                label: name,
-                kind: Some(CompletionItemKind::FILE),
-                detail: Some("MP module".to_string()),
-                ..Default::default()
+            .map(|(path, kind, detail)| {
+                let label = if let Some(trimmed) = path.strip_suffix('/') {
+                    format!("{}/", trimmed.rsplit('/').next().unwrap_or(trimmed))
+                } else {
+                    path.rsplit('/').next().unwrap_or(&path).to_string()
+                };
+                CompletionItem {
+                    label,
+                    kind: Some(kind),
+                    detail: Some(detail.to_string()),
+                    text_edit: Some(
+                        TextEdit {
+                            range,
+                            new_text: path,
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                }
             })
             .collect()
     }
@@ -635,7 +686,7 @@ fn module_export_completions(ast: &[Stmt]) -> Vec<CompletionItem> {
     items
 }
 
-fn import_path_prefix(before_cursor: &str) -> Option<&str> {
+fn import_path_prefix(before_cursor: &str) -> Option<(&str, u32)> {
     let import_index = before_cursor.rfind("import")?;
     let after_import = &before_cursor[import_index + "import".len()..];
     let quote_index = after_import.find('"')?;
@@ -643,5 +694,7 @@ fn import_path_prefix(before_cursor: &str) -> Option<&str> {
     if after_quote.contains('"') {
         return None;
     }
-    Some(after_quote)
+    let prefix_start = before_cursor.len() - after_quote.len();
+    let replace_start = before_cursor[..prefix_start].encode_utf16().count() as u32;
+    Some((after_quote, replace_start))
 }
