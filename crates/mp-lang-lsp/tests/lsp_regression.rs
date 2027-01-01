@@ -2038,3 +2038,40 @@ fn module_signature_help_ignores_shadowed_alias() {
     assert_eq!(module_help.signatures[0].label, "lib.greet(a, b)");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_rename_ignores_shadowed_reference_position() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_rename_shadow_pos_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let content =
+        "import \"lib.mp\" as lib\nfn f(lib) {\n    let value = 2\n    return lib.value\n}\n";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), content.to_string());
+
+    let references =
+        MpDefinition::new().references_workspace(content, Position::new(3, 16), &main_uri, &docs);
+    assert!(
+        references.as_ref().is_none_or(|locations| locations
+            .iter()
+            .all(|loc| loc.uri.to_string() != module_uri)),
+        "{references:?}"
+    );
+
+    if let Some(edit) =
+        MpRename::new().rename_workspace(content, Position::new(3, 16), "renamed", &main_uri, &docs)
+        && let Some(changes) = edit.changes
+    {
+        assert!(
+            !changes.contains_key(&module_uri.parse().unwrap()),
+            "{changes:?}"
+        );
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
