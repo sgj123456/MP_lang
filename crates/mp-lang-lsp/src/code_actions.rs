@@ -1,9 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tower_lsp_server::ls_types::*;
 
+use crate::modules::{module_exports, module_member_at};
 use crate::rename::MpRename;
-use crate::shared::{parse_document, utf16_column_to_char_index};
+use crate::shared::{
+    find_import_path_for_alias, parse_document, resolve_import_path, utf16_column_to_char_index,
+};
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
@@ -21,6 +24,16 @@ impl MpCodeActions {
         uri: &str,
         diagnostics: &[Diagnostic],
     ) -> Vec<CodeAction> {
+        self.code_actions_with_documents(content, uri, diagnostics, &HashMap::new())
+    }
+
+    pub fn code_actions_with_documents(
+        &self,
+        content: &str,
+        uri: &str,
+        diagnostics: &[Diagnostic],
+        documents: &HashMap<String, String>,
+    ) -> Vec<CodeAction> {
         let document = parse_document(content);
         let rename = MpRename::new();
         let mut actions = Vec::new();
@@ -32,6 +45,20 @@ impl MpCodeActions {
                 if let Some(edit) = unreachable_edit_for(content, uri, diagnostic) {
                     actions.push(CodeAction {
                         title: "Remove unreachable code".to_string(),
+                        kind: Some(CodeActionKind::QUICKFIX),
+                        diagnostics: Some(vec![diagnostic.clone()]),
+                        edit: Some(edit),
+                        is_preferred: Some(true),
+                        ..Default::default()
+                    });
+                }
+                continue;
+            }
+            if code == "MP018" {
+                if let Some((title, edit)) = member_typo_edit(uri, diagnostic, &document, documents)
+                {
+                    actions.push(CodeAction {
+                        title,
                         kind: Some(CodeActionKind::QUICKFIX),
                         diagnostics: Some(vec![diagnostic.clone()]),
                         edit: Some(edit),
@@ -75,6 +102,94 @@ impl MpCodeActions {
         }
         actions
     }
+}
+
+fn member_typo_edit(
+    uri: &str,
+    diagnostic: &Diagnostic,
+    document: &crate::shared::ParsedDocument,
+    documents: &HashMap<String, String>,
+) -> Option<(String, WorkspaceEdit)> {
+    let line = diagnostic.range.start.line as usize + 1;
+    let col = diagnostic.range.start.character as usize + 1;
+    let (alias, member) = module_member_at(&document.tokens, line, col)?;
+    let member_token = document
+        .tokens
+        .iter()
+        .find(|token| token.span.line == line && token.span.column == col)?;
+    let TokenKind::Identifier(token_name) = &member_token.kind else {
+        return None;
+    };
+    if token_name.as_str() != member.as_str() {
+        return None;
+    }
+    let import_path = find_import_path_for_alias(&document.ast, &alias)?;
+    let resolved = resolve_import_path(&import_path, uri)?;
+    let module_uri = tower_lsp_server::ls_types::Uri::from_file_path(&resolved)?.to_string();
+    let source = documents
+        .get(&module_uri)
+        .cloned()
+        .or_else(|| std::fs::read_to_string(&resolved).ok())?;
+    let exports: HashSet<String> = module_exports(&source)?;
+    let mut best: Option<(usize, &String)> = None;
+    for export in &exports {
+        if export == &member {
+            continue;
+        }
+        let distance = levenshtein(&member, export);
+        let better = match best {
+            None => true,
+            Some((best_distance, best_name)) => {
+                distance < best_distance || (distance == best_distance && export < best_name)
+            }
+        };
+        if better {
+            best = Some((distance, export));
+        }
+    }
+    let (distance, suggestion) = best?;
+    let allowed = (member.chars().count() / 2).max(1);
+    if distance > allowed {
+        return None;
+    }
+    let end = Position::new(
+        diagnostic.range.start.line,
+        diagnostic.range.start.character + member_token.width() as u32,
+    );
+    let parsed_uri: tower_lsp_server::ls_types::Uri = uri.parse().ok()?;
+    let mut changes = HashMap::new();
+    changes.insert(
+        parsed_uri,
+        vec![TextEdit {
+            range: Range::new(diagnostic.range.start, end),
+            new_text: suggestion.clone(),
+        }],
+    );
+    Some((
+        format!("Change '{member}' to '{suggestion}'"),
+        WorkspaceEdit {
+            changes: Some(changes),
+            ..Default::default()
+        },
+    ))
+}
+
+fn levenshtein(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    let mut current = vec![0; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        current[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            current[j + 1] = (previous[j] + cost)
+                .min(previous[j + 1] + 1)
+                .min(current[j] + 1);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[b.len()]
 }
 
 fn unreachable_edit_for(

@@ -251,7 +251,9 @@ impl LanguageServer for MpLanguageServer {
         let uri = params.text_document.uri.to_string();
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
-        let (diagnostics, _) = self.diagnostics.analyze_with_uri(content, Some(&uri));
+        let (diagnostics, _) =
+            self.diagnostics
+                .analyze_with_uri_and_documents(content, Some(&uri), &docs);
         let range = params.range;
         let relevant: Vec<Diagnostic> = diagnostics
             .into_iter()
@@ -259,7 +261,9 @@ impl LanguageServer for MpLanguageServer {
                 d.range.start.line <= range.end.line && d.range.end.line >= range.start.line
             })
             .collect();
-        let actions = self.code_actions.code_actions(content, &uri, &relevant);
+        let actions = self
+            .code_actions
+            .code_actions_with_documents(content, &uri, &relevant, &docs);
         Ok(Some(
             actions
                 .into_iter()

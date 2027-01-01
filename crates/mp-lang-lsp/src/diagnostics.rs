@@ -298,28 +298,6 @@ fn collect_import_path_diagnostics(
         }
     }
 
-    fn module_exports(source: &str) -> Option<HashSet<String>> {
-        let document = parse_document(source);
-        if !document.lexer_errors.is_empty() || !document.parser_errors.is_empty() {
-            return None;
-        }
-        let mut exports = HashSet::new();
-        for stmt in &document.ast {
-            match &stmt.kind {
-                StmtKind::Let { name, .. }
-                | StmtKind::Function { name, .. }
-                | StmtKind::Struct { name, .. } => {
-                    exports.insert(name.clone());
-                }
-                StmtKind::Import { alias, .. } => {
-                    exports.insert(alias.clone());
-                }
-                _ => {}
-            }
-        }
-        Some(exports)
-    }
-
     let mut imports = Vec::new();
     collect_imports(ast, &mut imports);
     let mut module_exports_by_alias: HashMap<String, Option<HashSet<String>>> = HashMap::new();
@@ -329,7 +307,7 @@ fn collect_import_path_diagnostics(
             let source = module_uri
                 .and_then(|uri| documents.get(&uri).cloned())
                 .or_else(|| std::fs::read_to_string(&resolved).ok());
-            source.and_then(|source| module_exports(&source))
+            source.and_then(|source| crate::modules::module_exports(&source))
         });
         if exports.is_none() {
             diagnostics.push(Diagnostic {

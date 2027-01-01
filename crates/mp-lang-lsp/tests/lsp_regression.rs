@@ -1589,3 +1589,48 @@ fn completion_inside_import_string_supports_directories() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn code_action_fixes_misspelled_module_export() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_typo_fix_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    let main_path = dir.join("main.mp");
+    std::fs::write(&lib_path, "let old = 1\n").unwrap();
+    let content = "import \"lib.mp\" as lib\nlet x = lib.grte\n";
+    std::fs::write(&main_path, content).unwrap();
+    let main_uri = Uri::from_file_path(main_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let module_uri = Uri::from_file_path(lib_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let mut documents = std::collections::HashMap::new();
+    documents.insert(module_uri, "let greet = 1\n".to_string());
+
+    let (diagnostics, _) =
+        MpDiagnostics::new().analyze_with_uri_and_documents(content, Some(&main_uri), &documents);
+    let member = diagnostics
+        .iter()
+        .find(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .unwrap();
+    let actions = MpCodeActions::new().code_actions_with_documents(
+        content,
+        &main_uri,
+        std::slice::from_ref(member),
+        &documents,
+    );
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].title, "Change 'grte' to 'greet'");
+    let edit = actions[0].edit.as_ref().unwrap();
+    let edits = edit
+        .changes
+        .as_ref()
+        .unwrap()
+        .get(&main_uri.parse().unwrap())
+        .unwrap();
+    assert_eq!(edits[0].new_text, "greet");
+    assert_eq!(edits[0].range.start, Position::new(1, 12));
+    assert_eq!(edits[0].range.end, Position::new(1, 16));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

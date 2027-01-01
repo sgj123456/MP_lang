@@ -8,6 +8,30 @@ use crate::shared::{find_import_path_for_alias, parse_document, resolve_import_p
 use mp_lang::lexer::{Span, Token, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
+/// Parse a module source and return its top-level exported binding names.
+/// Returns `None` when the module has lexical or syntax errors.
+pub fn module_exports(source: &str) -> Option<HashSet<String>> {
+    let document = parse_document(source);
+    if !document.lexer_errors.is_empty() || !document.parser_errors.is_empty() {
+        return None;
+    }
+    let mut exports = HashSet::new();
+    for stmt in &document.ast {
+        match &stmt.kind {
+            StmtKind::Let { name, .. }
+            | StmtKind::Function { name, .. }
+            | StmtKind::Struct { name, .. } => {
+                exports.insert(name.clone());
+            }
+            StmtKind::Import { alias, .. } => {
+                exports.insert(alias.clone());
+            }
+            _ => {}
+        }
+    }
+    Some(exports)
+}
+
 /// If `position` is on the member name of `alias.member`, return
 /// `(alias, member)`.
 pub fn module_member_at(tokens: &[Token], line: usize, col: usize) -> Option<(String, String)> {
