@@ -4,8 +4,8 @@ use mp_lang_lsp::{
     signature_help::MpSignatureHelp, symbols::MpSymbols,
 };
 use tower_lsp_server::ls_types::{
-    CompletionTextEdit, DocumentChangeOperation, DocumentChanges, NumberOrString, Position,
-    ResourceOp, SymbolKind, Uri,
+    CompletionTextEdit, DocumentChangeOperation, DocumentChanges, InlayHintLabel, NumberOrString,
+    Position, ResourceOp, SymbolKind, Uri,
 };
 
 #[test]
@@ -113,6 +113,32 @@ fn inlay_hints_use_scopes_for_shadowed_variables() {
         .collect();
     assert!(labels.contains(&(0, ": string".to_string())), "{labels:?}");
     assert!(labels.contains(&(2, ": int".to_string())), "{labels:?}");
+}
+
+#[test]
+fn type_inference_tracks_string_variables_and_shadowed_builtins() {
+    let content = "let prefix = \"mp\"\nlet text = prefix + \"!\"\n";
+    let hints = MpInlayHints::new().provide(content);
+    let text_hint = hints
+        .iter()
+        .find(|hint| hint.position.line == 1)
+        .expect("text inlay hint");
+    assert!(
+        matches!(&text_hint.label, InlayHintLabel::String(text) if text == ": string"),
+        "{:?}",
+        text_hint.label
+    );
+
+    let completer = MpCompleter::new();
+    let shadowed = "let len = 1\nlet result = len(\"x\")\nresult\n";
+    let items = completer.complete(shadowed, Position::new(3, 0));
+    let result = items.iter().find(|item| item.label == "result").unwrap();
+    assert_eq!(result.detail.as_deref(), Some("unknown"));
+
+    let plain = "let result = len(\"x\")\nresult\n";
+    let items = completer.complete(plain, Position::new(2, 0));
+    let result = items.iter().find(|item| item.label == "result").unwrap();
+    assert_eq!(result.detail.as_deref(), Some("int"));
 }
 
 #[test]

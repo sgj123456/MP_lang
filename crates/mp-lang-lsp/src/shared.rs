@@ -278,15 +278,17 @@ pub fn infer_type_with_vars(expr: &Expr, get_var: &dyn Fn(&str) -> Option<String
         ExprKind::Variable(name) => get_var(name).unwrap_or_else(|| "unknown".to_string()),
         ExprKind::Parenthesized(inner) => infer_type_with_vars(inner, get_var),
         ExprKind::FunctionCall { name, .. } => {
-            if is_builtin_function(name) {
+            if get_var(name).is_none() && is_builtin_function(name) {
                 get_builtin_return_type(name)
             } else {
                 "unknown".to_string()
             }
         }
-        ExprKind::BinaryOp { op, left, .. } => match op {
+        ExprKind::BinaryOp { op, left, right } => match op {
             TokenKind::Plus => {
-                if matches!(left.kind, ExprKind::String(_)) {
+                let left_type = infer_type_with_vars(left, get_var);
+                let right_type = infer_type_with_vars(right, get_var);
+                if left_type == "string" || right_type == "string" {
                     "string".to_string()
                 } else {
                     "number".to_string()
