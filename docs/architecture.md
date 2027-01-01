@@ -100,6 +100,7 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 
 ## 9. REPL 与 CLI（`mp-cli` crate）
 
-- CLI 位于 `crates/mp-cli/src/main.rs`：`run_file` 依次检查词法/语法错误并求值，错误返回 `Err`，CLI 以非零状态退出；`--format/-f` 调用 `mp_lang_formatter::format_code`。
+- CLI crate 拆分为库 `crates/mp-cli/src/lib.rs` 与入口 `src/main.rs`：`run_file` 依次检查词法/语法/运行时错误并以 `format_diagnostic` 输出带 `文件:行:列`、源码行与 `^` 指示符的错误，CLI 以非零状态码退出；`--format/-f` 调用 `mp_lang_formatter::format_code`。
+- REPL 错误同样使用 `format_repl_*` 输出带 `<repl>` 位置的源码片段。
 - `handle_command` 处理 `exit/help/clear`，`clear` 重置为 `Environment::new_root()`；运行时错误不再退出 REPL；仅打印非 `Nil` 结果。
 - rustyline 配置 `auto_add_history(false)` 并手动加入非空历史；默认实现括号校验/高亮。

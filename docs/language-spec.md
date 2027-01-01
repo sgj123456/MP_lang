@@ -129,3 +129,4 @@ let q = Person("Bob", 30);
 - 语法错误：解析器容错继续并收集多个 `ParserError`。
 - 运行时错误：未定义变量、重定义、类型不匹配、越界、除零、参数数量、缺少必填字段、递归过深、非法赋值目标、控制流越界（顶层 `return`、循环外 `break/continue`）。
 - 普通运行时错误带语句位置显示为 `Error at line:column: ...`；`Return`/`Break`/`Continue` 作为内部控制流不附加 span。
+- CLI 运行/REPL 错误额外输出 `error: ...`、`--> 文件:行:列`、对应源码行与 `^` 列指示符。
