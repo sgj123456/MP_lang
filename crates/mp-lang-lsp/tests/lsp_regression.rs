@@ -1993,6 +1993,13 @@ fn hover_ignores_module_origin_for_shadowed_aliases() {
         .unwrap();
     let text = format!("{:?}", module_member.contents);
     assert!(text.contains("Module export from"), "{text}");
+
+    let with_index = format!("{content}let y = lib[\"value\"]\n");
+    let index_hover = MpHover::new()
+        .hover_with_uri(&with_index, Position::new(5, 15), Some(&uri))
+        .unwrap();
+    let text = format!("{:?}", index_hover.contents);
+    assert!(text.contains("Module export from"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

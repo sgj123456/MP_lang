@@ -64,12 +64,12 @@ impl MpHover {
         uri: Option<&str>,
     ) -> Option<Hover> {
         let token = &tokens[index];
+        let token_position = Position::new(
+            token.span.line.saturating_sub(1) as u32,
+            token.span.column.saturating_sub(1) as u32,
+        );
         let text = match &token.kind {
             TokenKind::Identifier(name) => {
-                let token_position = Position::new(
-                    token.span.line.saturating_sub(1) as u32,
-                    token.span.column.saturating_sub(1) as u32,
-                );
                 let shadowed = visible_local_bindings(ast, token_position).contains(name);
                 if let Some(spec) = builtin(name) {
                     format!("**{}**\n\n{}", name, spec.doc)
@@ -106,6 +106,16 @@ impl MpHover {
                         Some(path) => format!("**Module**: `{}`", path.display()),
                         None => format!("**Module not found**: `{s}`"),
                     }
+                } else if let Some(receiver) =
+                    module_member_at(tokens, token.span.line, token.span.column)
+                        .filter(|(_, member)| member == s)
+                        .map(|(receiver, _)| receiver)
+                    && !visible_local_bindings(ast, token_position).contains(&receiver)
+                    && let Some(import_path) = find_import_path_for_alias(ast, &receiver)
+                    && let Some(uri) = uri
+                    && resolve_import_path(&import_path, uri).is_some()
+                {
+                    format!("**{s}** - Module export from `{import_path}`")
                 } else {
                     format!("**String**: \"{s}\"")
                 }
