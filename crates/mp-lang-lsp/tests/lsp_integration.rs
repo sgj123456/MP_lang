@@ -499,3 +499,87 @@ async fn range_formatting_preserves_indentation_and_rejects_partial_syntax() {
 
     request(&mut service, "shutdown", json!(null), 4).await;
 }
+
+fn service_with_recorded_client() -> (Lsp, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+    let (service, socket) = LspService::new(MpLanguageServer::new);
+    let (mut requests, _responses) = socket.split();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(message) = requests.next().await {
+            if let Ok(value) = serde_json::to_value(message) {
+                let _ = tx.send(value);
+            }
+        }
+    });
+    (service, rx)
+}
+
+async fn wait_for_diagnostics(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Value>,
+    uri: &str,
+) -> Value {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let message = tokio::time::timeout(remaining, rx.recv())
+            .await
+            .expect("timed out waiting for publishDiagnostics")
+            .expect("client channel closed");
+        if message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri
+        {
+            return message;
+        }
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn watched_module_changes_revalidate_open_documents() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_watched_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    std::fs::write(&lib_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = tower_lsp_server::ls_types::Uri::from_file_path(&main_path)
+        .unwrap()
+        .to_string();
+    let lib_uri = tower_lsp_server::ls_types::Uri::from_file_path(lib_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+
+    let (mut service, mut messages) = service_with_recorded_client();
+    request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+    open_document(
+        &mut service,
+        &main_uri,
+        "import \"lib.mp\" as lib\nlib.missing",
+    )
+    .await;
+    let initial = wait_for_diagnostics(&mut messages, &main_uri).await;
+    let diagnostics = initial["params"]["diagnostics"]
+        .as_array()
+        .expect("diagnostics array");
+    assert_eq!(diagnostics.len(), 1, "unexpected diagnostics: {initial}");
+    assert_eq!(
+        diagnostics[0]["code"], "MP018",
+        "unexpected diagnostics: {initial}"
+    );
+
+    // Fix the module on disk; the watched-files notification must re-publish
+    // diagnostics for the already-open importer without requiring an edit.
+    std::fs::write(&lib_path, "let value = 1\nfn missing() { return 2 }\n").unwrap();
+    notify(
+        &mut service,
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": lib_uri, "type": 2}]}),
+    )
+    .await;
+    let updated = wait_for_diagnostics(&mut messages, &main_uri).await;
+    assert!(
+        updated["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(Vec::is_empty),
+        "expected MP018 to clear after module update: {updated}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

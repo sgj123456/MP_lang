@@ -148,6 +148,24 @@ impl LanguageServer for MpLanguageServer {
         }
     }
 
+    async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
+        if !params
+            .changes
+            .iter()
+            .any(|change| change.uri.as_str().ends_with(".mp"))
+        {
+            return;
+        }
+        // Imported module files may have changed on disk; revalidate all open
+        // documents so MP017/MP018 diagnostics stay fresh.
+        let documents = self.documents.read().await.clone();
+        for (uri, content) in &documents {
+            self.diagnostics
+                .publish(&self.client, uri, content, &documents)
+                .await;
+        }
+    }
+
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
         let uri = params.text_document_position.text_document.uri.to_string();
         let position = params.text_document_position.position;
