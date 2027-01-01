@@ -44,6 +44,11 @@ impl Formatter {
     }
 
     pub fn format(&mut self, source: &str) -> Result<String, String> {
+        self.output.clear();
+        self.indent = 0;
+        self.suppress_blank_lines = 0;
+        self.delimiter_close.clear();
+        self.call_closes.clear();
         let (tokens, lexer_errors) = lexer::tokenize_with_errors(source);
         self.collect_comments(source, &tokens);
         self.collect_delimiters(&tokens);

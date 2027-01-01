@@ -2,6 +2,15 @@ use mp_lang::{lexer::tokenize_with_errors, parser::parse};
 use mp_lang_formatter::format_code;
 
 #[test]
+fn formatter_can_be_reused_across_calls() {
+    let mut formatter = mp_lang_formatter::Formatter::new();
+    let first = formatter.format("let x=1").unwrap();
+    let second = formatter.format("let y=2").unwrap();
+    assert_eq!(first, "let x = 1;\n");
+    assert_eq!(second, "let y = 2;\n");
+}
+
+#[test]
 fn formatter_empty_object_roundtrip() {
     let formatted = format_code("let x = {}").unwrap();
     assert_eq!(formatted.trim(), "let x = {};");

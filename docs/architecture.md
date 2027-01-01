@@ -99,6 +99,7 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 - 数组/对象表达式的 `span` 指向起始分隔符，动态 `Call` span 指向闭合 `)`；`Expr::start_span()` 提供表达式起始位置供语句/诊断使用。
 - 输出规范：4 空格缩进、属性访问输出 `.`、空对象 `"{}"`、字符串 key 转义、Lambda `fn(params) body`、Call `callee(args)`。
 - 解析/词法错误时返回错误文本汇总，不输出半成品。
+- 可复用的 `Formatter` 在每次 `format` 开始时重置输出缓冲、缩进、空行抑制计数与分隔符映射，连续格式化多个源文件不会累积上次结果。
 
 ## 9. REPL 与 CLI（`mp-cli` crate）
 
