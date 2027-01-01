@@ -750,9 +750,16 @@ fn collect_binding_fields(
                 }
             }
             StmtKind::Function {
-                name_span, body, ..
+                name_span,
+                params,
+                body,
+                ..
             } => {
                 if defined_before(*name_span, position) && !defined_before(body.span, position) {
+                    // Parameters shadow outer bindings; their field types are unknown.
+                    for param in params {
+                        bindings.remove(param);
+                    }
                     collect_binding_fields_expr(body, position, structs, bindings);
                 }
             }
@@ -786,8 +793,11 @@ fn collect_binding_fields_expr(
                 collect_binding_fields(stmts, position, structs, bindings);
             }
         }
-        ExprKind::Lambda { body, .. } => {
+        ExprKind::Lambda { params, body } => {
             if defined_before(expr.span, position) && !defined_before(body.span, position) {
+                for param in params {
+                    bindings.remove(param);
+                }
                 collect_binding_fields_expr(body, position, structs, bindings);
             }
         }

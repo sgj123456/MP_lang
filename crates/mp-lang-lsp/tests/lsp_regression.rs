@@ -2460,6 +2460,32 @@ fn field_completion_does_not_leak_bindings_across_scopes() {
 }
 
 #[test]
+fn field_completion_respects_parameter_shadowing() {
+    let function_content = "struct Point { x, y }\nlet p = Point(1, 2)\nfn f(p) {\n    p.\n}\n";
+    let function_items = MpCompleter::new().complete(function_content, Position::new(3, 6));
+    let labels: Vec<_> = function_items
+        .iter()
+        .map(|item| item.label.as_str())
+        .collect();
+    assert!(
+        !labels.contains(&"x") && !labels.contains(&"y"),
+        "{labels:?}"
+    );
+
+    let lambda_content =
+        "struct Point { x, y }\nlet p = Point(1, 2)\nlet take = fn(p) {\n    p.\n}\n";
+    let lambda_items = MpCompleter::new().complete(lambda_content, Position::new(3, 6));
+    let labels: Vec<_> = lambda_items
+        .iter()
+        .map(|item| item.label.as_str())
+        .collect();
+    assert!(
+        !labels.contains(&"x") && !labels.contains(&"y"),
+        "{labels:?}"
+    );
+}
+
+#[test]
 fn variable_completion_respects_parameters_and_scopes() {
     let content = "let outer = 1\nfn f(param) {\n    let inner = 2\n    \n}\nfn g(other) {\n    let hidden = 3\n}\nouter\n";
     let inside = MpCompleter::new().complete(content, Position::new(3, 4));
