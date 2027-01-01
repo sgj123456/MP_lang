@@ -102,8 +102,11 @@ impl MpCompleter {
         }
 
         let trimmed = before_cursor.trim_end();
-        if trimmed.ends_with('.') || trimmed.ends_with(':') {
-            let receiver: String = trimmed[..trimmed.len() - 1]
+        if let Some(prefix) = trimmed
+            .strip_suffix('.')
+            .or_else(|| trimmed.strip_suffix(':'))
+        {
+            let receiver: String = prefix
                 .chars()
                 .rev()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
@@ -111,7 +114,14 @@ impl MpCompleter {
                 .chars()
                 .rev()
                 .collect();
-            if !receiver.is_empty() {
+            let receiver_start = prefix
+                .rfind(&receiver)
+                .unwrap_or(prefix.len().saturating_sub(receiver.len()));
+            let nested_property = prefix[..receiver_start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c == '.' || c == ':');
+            if !receiver.is_empty() && !nested_property {
                 let fields =
                     self.get_property_completions(content, position, &receiver, uri, documents);
                 if !fields.is_empty() {

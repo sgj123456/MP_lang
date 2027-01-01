@@ -2414,6 +2414,19 @@ fn variable_completion_respects_parameters_and_scopes() {
 }
 
 #[test]
+fn nested_property_completion_does_not_resolve_module_alias() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_nested_comp_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlet obj = { \"lib\": 1 }\nobj.lib.";
+    let items = MpCompleter::new().complete_with_uri(content, Position::new(2, 8), Some(&uri));
+    assert!(items.iter().all(|item| item.label != "value"), "{items:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn document_highlights_answer_local_and_module_member_occurrences() {
     let content = "let value = 1\nlet other = value + value\n";
     let highlights = MpRename::new()
