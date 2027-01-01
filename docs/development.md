@@ -51,7 +51,7 @@ npm run package   # 生成 mp-lang-lsp-0.1.0.vsix（esbuild 打包 + vsce，首�
 5. `crates/mp-lang-formatter/src/lib.rs`：AST 输出格式；注意 `ExprKind`/`StmtKind` 全覆盖，新增容器/语法分支时保持注释位置与格式化幂等（`format(format(s)) == format(s)`）
 6. `crates/mp-lang-lsp/src/shared.rs`：`infer_type_with_vars` 返回类型
 7. `crates/mp-lang-lsp/src/diagnostics.rs`：声明收集、使用检查、作用域与循环/函数深度
-8. `crates/mp-lang-lsp/src/inlay_hint.rs`、`completion.rs`、`definition.rs`、`symbols.rs`、`hover.rs`、`signature_help.rs`、`rename.rs`、`modules.rs`（跨文件模块解析/引用/重命名）
+8. `crates/mp-lang-lsp/src/inlay_hint.rs`、`completion.rs`、`definition.rs`、`hover.rs`、`rename.rs`、`signature_help.rs`、`symbols.rs`、`code_actions.rs`、`folding.rs`、`formatting.rs`、`modules.rs`（跨文件模块解析/引用/重命名）
 9. 补测试与文档（本目录 + 根 README 中英文）
 
 ## 3. 新增内置函数
