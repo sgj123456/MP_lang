@@ -22,6 +22,7 @@ cargo build -p mp-lang-lsp
 ```bash
 cd vscode-extension
 npm ci
+npm run lint
 npm run compile
 ```
 

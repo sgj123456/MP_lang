@@ -20,13 +20,13 @@ export function activate(context: vscode.ExtensionContext) {
     );
     
     // 启动 LSP 服务器
-    startServer(context);
+    startServer();
 }
 
 /**
  * 启动 LSP 服务器
  */
-async function startServer(_context?: vscode.ExtensionContext) {
+async function startServer() {
     try {
         if (!outputChannel) {
             outputChannel = vscode.window.createOutputChannel('MP Language', 'mp-lang');

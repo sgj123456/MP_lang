@@ -89,13 +89,15 @@
     "test": "node ./test/runTest.js"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/glob": "^9.0.0",
     "@types/node": "^25.6.0",
     "@types/vscode": "^1.116.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.2.1",
     "glob": "^13.0.6",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.79.0"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
