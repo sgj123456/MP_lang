@@ -1526,3 +1526,30 @@ fn completion_inside_import_string_lists_module_files() {
     assert_eq!(labels, vec!["util.mp"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn diagnostics_ignore_shadowed_module_alias_in_member_access() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_shadow_alias_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    let main_path = dir.join("main.mp");
+    std::fs::write(&lib_path, "let value = 1\n").unwrap();
+    std::fs::write(
+        &main_path,
+        "import \"lib.mp\" as lib\nfn f(lib) {\n  return lib.missing\n}\nlet a = lib.missing\nlet lib2 = {}\nfn g() {\n  let lib = {}\n  return lib.missing\n}\n",
+    )
+    .unwrap();
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let diagnostics = MpDiagnostics::new().analyze_with_uri(
+        &std::fs::read_to_string(&main_path).unwrap(),
+        Some(&main_uri),
+    );
+    let alias_diags: Vec<_> = diagnostics
+        .0
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .collect();
+    assert_eq!(alias_diags.len(), 1);
+    assert_eq!(alias_diags[0].range.start.line, 4);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
