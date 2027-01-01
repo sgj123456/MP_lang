@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
-    BUILTINS, builtin, infer_type_with_vars, parse_document, resolve_import_path,
-    utf16_column_to_char_index,
+    BUILTINS, builtin, find_import_path_for_alias, infer_type_with_vars, parse_document,
+    resolve_import_path, utf16_column_to_char_index,
 };
 use mp_lang::lexer::TokenKind;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -577,58 +577,6 @@ fn collect_binding_fields_expr(
             }
         }
     }
-}
-
-fn find_import_path_for_alias(ast: &[Stmt], alias: &str) -> Option<String> {
-    fn in_expr(expr: &Expr, alias: &str) -> Option<String> {
-        if let ExprKind::Block(stmts) = &expr.kind
-            && let Some(path) = find_import_path_for_alias(stmts, alias)
-        {
-            return Some(path);
-        }
-        expr.children()
-            .into_iter()
-            .find_map(|child| in_expr(child, alias))
-    }
-
-    for stmt in ast {
-        match &stmt.kind {
-            StmtKind::Import {
-                path, alias: name, ..
-            } if name == alias => {
-                return Some(path.clone());
-            }
-            StmtKind::Let { value, .. } => {
-                if let Some(path) = in_expr(value, alias) {
-                    return Some(path);
-                }
-            }
-            StmtKind::Function { body, .. } => {
-                if let Some(path) = in_expr(body, alias) {
-                    return Some(path);
-                }
-            }
-            StmtKind::Struct { fields, .. } => {
-                for (_, default) in fields {
-                    if let Some(expr) = default
-                        && let Some(path) = in_expr(expr, alias)
-                    {
-                        return Some(path);
-                    }
-                }
-            }
-            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                if let Some(path) = in_expr(expr, alias) {
-                    return Some(path);
-                }
-            }
-            StmtKind::Break
-            | StmtKind::Continue
-            | StmtKind::Return(None)
-            | StmtKind::Import { .. } => {}
-        }
-    }
-    None
 }
 
 fn module_export_completions(ast: &[Stmt]) -> Vec<CompletionItem> {

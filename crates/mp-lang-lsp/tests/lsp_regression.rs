@@ -1130,3 +1130,23 @@ fn completion_after_module_alias_suggests_module_exports() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn signature_help_works_for_qualified_module_functions() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_sig_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.mp"),
+        "fn greet(name, prefix) { return prefix + name }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlib.greet(";
+    let help = MpSignatureHelp::new()
+        .signature_help_with_uri(content, Position::new(1, 10), Some(&uri))
+        .expect("module function signature");
+    assert_eq!(help.signatures[0].label, "lib.greet(name, prefix)");
+    assert_eq!(help.active_parameter, Some(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

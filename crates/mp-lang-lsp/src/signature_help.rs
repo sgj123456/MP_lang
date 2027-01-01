@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use tower_lsp_server::ls_types::*;
 
-use crate::shared::{builtin, parse_document};
+use crate::shared::{builtin, find_import_path_for_alias, parse_document, resolve_import_path};
 use mp_lang::lexer::{Token, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
@@ -15,6 +15,17 @@ impl MpSignatureHelp {
     }
 
     pub fn signature_help(&self, content: &str, position: Position) -> Option<SignatureHelp> {
+        self.signature_help_with_uri(content, position, None)
+    }
+
+    /// Like `signature_help`, but also resolves qualified calls on module
+    /// aliases (`lib.fn(`) by reading the exported module file.
+    pub fn signature_help_with_uri(
+        &self,
+        content: &str,
+        position: Position,
+        uri: Option<&str>,
+    ) -> Option<SignatureHelp> {
         let document = parse_document(content);
         let tokens: Vec<Token> = document
             .tokens
@@ -63,10 +74,30 @@ impl MpSignatureHelp {
             });
         }
 
-        let mut signatures = HashMap::new();
-        collect_signatures(&document.ast, &mut signatures);
-        let params = signatures.get(name)?;
-        let label = format!("{name}({})", params.join(", "));
+        let qualified_receiver = if open_index >= 3
+            && matches!(
+                before_cursor[open_index - 2].kind,
+                TokenKind::Dot | TokenKind::Colon
+            ) {
+            match &before_cursor[open_index - 3].kind {
+                TokenKind::Identifier(receiver) => Some(receiver.as_str()),
+                _ => None,
+            }
+        } else {
+            None
+        };
+
+        let params = if let Some(receiver) = qualified_receiver {
+            module_function_params(&document.ast, receiver, name, uri)?
+        } else {
+            let mut signatures = HashMap::new();
+            collect_signatures(&document.ast, &mut signatures);
+            signatures.get(name)?.clone()
+        };
+        let label = match qualified_receiver {
+            Some(receiver) => format!("{receiver}.{name}({})", params.join(", ")),
+            None => format!("{name}({})", params.join(", ")),
+        };
         let parameters = params
             .iter()
             .map(|param| ParameterInformation {
@@ -171,4 +202,20 @@ fn collect_expr_signatures(expr: &Expr, signatures: &mut HashMap<String, Vec<Str
             }
         }
     }
+}
+
+fn module_function_params(
+    ast: &[Stmt],
+    receiver: &str,
+    function: &str,
+    uri: Option<&str>,
+) -> Option<Vec<String>> {
+    let uri = uri?;
+    let import_path = find_import_path_for_alias(ast, receiver)?;
+    let resolved = resolve_import_path(&import_path, uri)?;
+    let source = std::fs::read_to_string(resolved).ok()?;
+    let document = parse_document(&source);
+    let mut signatures = HashMap::new();
+    collect_signatures(&document.ast, &mut signatures);
+    signatures.get(function).cloned()
 }

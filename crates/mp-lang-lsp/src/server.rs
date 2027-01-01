@@ -253,7 +253,9 @@ impl LanguageServer for MpLanguageServer {
         let position = params.text_document_position_params.position;
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
-        Ok(self.signature_help.signature_help(content, position))
+        Ok(self
+            .signature_help
+            .signature_help_with_uri(content, position, Some(&uri)))
     }
 
     async fn rename(&self, params: RenameParams) -> Result<Option<WorkspaceEdit>> {
