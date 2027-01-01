@@ -2098,3 +2098,36 @@ fn field_completion_does_not_leak_bindings_across_scopes() {
     let labels: Vec<_> = inside.iter().map(|item| item.label.as_str()).collect();
     assert!(labels.contains(&"x") && labels.contains(&"y"), "{labels:?}");
 }
+
+#[test]
+fn document_highlights_answer_local_and_module_member_occurrences() {
+    let content = "let value = 1\nlet other = value + value\n";
+    let highlights = MpRename::new()
+        .document_highlights(
+            content,
+            Position::new(1, 14),
+            "file:///main.mp",
+            &std::collections::HashMap::new(),
+        )
+        .expect("local highlights");
+    assert_eq!(highlights.len(), 3, "{highlights:?}");
+    assert_eq!(highlights[0].range.start.line, 0);
+    assert_eq!(highlights[1].range.start.line, 1);
+    assert_eq!(highlights[2].range.start.line, 1);
+
+    let dir = std::env::temp_dir().join(format!("mp_lsp_highlight_mod_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_content = "import \"lib.mp\" as lib\nlet a = lib.value\nlet b = lib[\"value\"]\n";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), module_content.to_string());
+    let module_highlights = MpRename::new()
+        .document_highlights(module_content, Position::new(1, 12), &main_uri, &docs)
+        .expect("module highlights");
+    assert_eq!(module_highlights.len(), 2, "{module_highlights:?}");
+    assert_eq!(module_highlights[0].range.start, Position::new(1, 12));
+    assert_eq!(module_highlights[1].range.start, Position::new(2, 13));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

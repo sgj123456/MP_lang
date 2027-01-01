@@ -80,6 +80,11 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `references_workspace` 使用与 rename 相同的 AST 作用域索引：顶层绑定在打开文档间视为 workspace 全局符号，跨文档收集定义与未解析引用；局部遮蔽的引用不会被混入，范围使用 UTF-16 `name_range`。
 - 对 `alias.member` 模块成员引用，`references_workspace` 与 `workspace_occurrences`/rename 会通过 `modules` 解析对应模块文件（若模块也在打开文档中则优先使用其未保存内容）：使用作用域感知索引收集模块源文件中该顶层导出绑定的声明/引用（不会误改同名局部遮蔽变量），以及当前与其它打开文档中导入同一 canonical 模块的 `alias.member` 与 `alias["member"]` 访问（支持跨文件重命名）；导入方中若别名被局部 `let`/参数/`fn`/`struct`/Lambda 参数遮蔽，则不收集该处访问；从被遮蔽的成员访问位置发起引用或重命名时也不会解析到模块成员。
 
+### document_highlight
+
+- `document_highlights` 对当前文档光标处符号返回 `DocumentHighlight`：模块成员访问（`alias.member` / `alias["member"]`）复用 `modules::module_member_occurrences` 的作用域与遮蔽判断，只高亮当前文档中的对应访问；普通符号复用 rename 的 AST 作用域绑定索引；范围均为 UTF-16。
+- `server` 声明 `document_highlight_provider` 并实现 `textDocument/documentHighlight`。
+
 ### hover
 
 - 关键字与字面量显示基础说明；`import ... as alias` 的别名悬停显示导入路径，`import "path"` 的路径字符串在 `file://` 文档下显示解析后的模块绝对路径或未找到提示；`alias.member` 的成员名或 `alias["member"]` 的字符串键悬停显示其导出来源模块（若别名在该位置被局部绑定遮蔽，则不显示模块来源）；`let`/`fn`/`struct` 等常规符号显示名称或 builtin 文档。

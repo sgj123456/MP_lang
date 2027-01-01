@@ -81,6 +81,11 @@ async fn initialize_advertises_editor_capabilities() {
             .unwrap_or(false)
     );
     assert!(
+        capabilities["documentHighlightProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
         capabilities["workspaceSymbolProvider"]
             .as_bool()
             .unwrap_or(false)
@@ -145,6 +150,24 @@ async fn server_handles_document_features_over_jsonrpc() {
     assert_eq!(
         definition["range"]["start"]["line"], 0,
         "definition: {definition}"
+    );
+
+    let highlights = request(
+        &mut service,
+        "textDocument/documentHighlight",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 0, "character": 4}
+        }),
+        30,
+    )
+    .await;
+    let highlights = highlights.as_array().expect("document highlights array");
+    assert!(
+        highlights
+            .iter()
+            .any(|item| item["range"]["start"]["line"] == 0),
+        "document highlights: {highlights:?}"
     );
 
     let signature = request(

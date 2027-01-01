@@ -89,6 +89,7 @@ impl LanguageServer for MpLanguageServer {
                 }),
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
+                document_highlight_provider: Some(OneOf::Left(true)),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 definition_provider: Some(OneOf::Left(true)),
                 references_provider: Some(OneOf::Left(true)),
@@ -210,6 +211,23 @@ impl LanguageServer for MpLanguageServer {
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
         Ok(self.hover.hover_with_uri(content, position, Some(&uri)))
+    }
+
+    async fn document_highlight(
+        &self,
+        params: DocumentHighlightParams,
+    ) -> Result<Option<Vec<DocumentHighlight>>> {
+        let uri = params
+            .text_document_position_params
+            .text_document
+            .uri
+            .to_string();
+        let position = params.text_document_position_params.position;
+        let docs = self.documents.read().await;
+        let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
+        Ok(self
+            .rename
+            .document_highlights(content, position, &uri, &docs))
     }
 
     async fn document_symbol(

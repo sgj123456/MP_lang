@@ -103,6 +103,54 @@ impl MpRename {
         })
     }
 
+    /// Highlight occurrences of the symbol at `position` in the current
+    /// document. Module member accesses (`alias.member` or `alias["member"]`)
+    /// highlight only their occurrences in this document; otherwise scope-aware
+    /// binding occurrences are used.
+    pub fn document_highlights(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<Vec<DocumentHighlight>> {
+        if let Some((member, occurrences)) =
+            crate::modules::module_member_occurrences(content, position, uri, documents)
+        {
+            let highlights: Vec<DocumentHighlight> = occurrences
+                .into_iter()
+                .filter(|occurrence| occurrence.uri == uri)
+                .map(|occurrence| DocumentHighlight {
+                    range: name_range(occurrence.span, &member),
+                    kind: Some(DocumentHighlightKind::TEXT),
+                })
+                .collect();
+            if !highlights.is_empty() {
+                return Some(highlights);
+            }
+        }
+        let index = build_index(content)?;
+        let document = parse_document(content);
+        let token = identifier_token_at(&document.tokens, position)?;
+        let id = *index.spans.get(&(token.span.line, token.span.column))?;
+        let binding = &index.bindings[id];
+        let mut spans = binding.occurrences.clone();
+        spans.sort_by_key(|span| (span.line, span.column));
+        spans.dedup_by_key(|span| (span.line, span.column));
+        if spans.is_empty() {
+            return None;
+        }
+        Some(
+            spans
+                .into_iter()
+                .map(|span| DocumentHighlight {
+                    range: name_range(span, &binding.name),
+                    kind: Some(DocumentHighlightKind::TEXT),
+                })
+                .collect(),
+        )
+    }
+
     /// Occurrences of the top-level binding named `name` within a single
     /// document, respecting local shadowing. Used to rename module exports.
     pub fn document_binding_occurrences(&self, content: &str, name: &str) -> Option<Vec<Span>> {
