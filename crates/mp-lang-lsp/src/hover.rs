@@ -67,10 +67,15 @@ impl MpHover {
         );
         let text = match &token.kind {
             TokenKind::Identifier(name) => {
+                let is_property = is_property_or_struct_field(tokens, index);
                 let shadowed = visible_local_bindings(ast, token_position).contains(name);
-                if !shadowed && let Some(spec) = builtin(name) {
+                if !is_property
+                    && !shadowed
+                    && let Some(spec) = builtin(name)
+                {
                     format!("**{}**\n\n{}", name, spec.doc)
-                } else if !shadowed
+                } else if !is_property
+                    && !shadowed
                     && let Some(path) = find_import_path_for_alias_at(ast, name, token_position)
                 {
                     format!("**{name}** - Module imported from `{path}`")
@@ -154,4 +159,72 @@ impl MpHover {
             range: None,
         })
     }
+}
+
+fn previous_meaningful_token(
+    tokens: &[mp_lang::lexer::Token],
+    index: usize,
+) -> Option<&mp_lang::lexer::Token> {
+    tokens[..index].iter().rev().find(|token| {
+        !matches!(
+            token.kind,
+            TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+        )
+    })
+}
+
+/// Identifiers used as property accesses or struct field declarations are not
+/// variable references, so builtin and import-alias hover must not describe them.
+fn is_property_or_struct_field(tokens: &[mp_lang::lexer::Token], index: usize) -> bool {
+    let Some(previous) = previous_meaningful_token(tokens, index) else {
+        return false;
+    };
+    if matches!(previous.kind, TokenKind::Dot | TokenKind::Colon) {
+        return true;
+    }
+    if !matches!(previous.kind, TokenKind::LeftBrace | TokenKind::Comma) {
+        return false;
+    }
+
+    let mut depth = 0usize;
+    for position in (0..index).rev() {
+        let token = &tokens[position];
+        if matches!(
+            token.kind,
+            TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+        ) {
+            continue;
+        }
+        match &token.kind {
+            TokenKind::RightBrace => depth += 1,
+            TokenKind::LeftBrace => {
+                if depth > 0 {
+                    depth -= 1;
+                    continue;
+                }
+                let Some(name_index) = (0..position).rev().find(|&candidate| {
+                    !matches!(
+                        tokens[candidate].kind,
+                        TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+                    )
+                }) else {
+                    return false;
+                };
+                if !matches!(tokens[name_index].kind, TokenKind::Identifier(_)) {
+                    return false;
+                }
+                let Some(keyword_index) = (0..name_index).rev().find(|&candidate| {
+                    !matches!(
+                        tokens[candidate].kind,
+                        TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+                    )
+                }) else {
+                    return false;
+                };
+                return tokens[keyword_index].kind == TokenKind::Struct;
+            }
+            _ => {}
+        }
+    }
+    false
 }

@@ -2143,6 +2143,52 @@ fn hover_ignores_module_origin_for_expression_body_param_shadowing() {
 }
 
 #[test]
+fn hover_does_not_resolve_properties_as_builtins_or_aliases() {
+    let hover = MpHover::new();
+    let property = "let obj = { \"len\": 1 }\nobj.len\n";
+    let result = hover.hover(property, Position::new(1, 4));
+    let Some(tower_lsp_server::ls_types::Hover {
+        contents:
+            tower_lsp_server::ls_types::HoverContents::Scalar(
+                tower_lsp_server::ls_types::MarkedString::String(text),
+            ),
+        ..
+    }) = result
+    else {
+        panic!("expected property hover");
+    };
+    assert_eq!(text, "**len**");
+
+    let alias_property = "import \"lib.mp\" as lib\nlet obj = { \"lib\": 1 }\nobj.lib\n";
+    let result = hover.hover(alias_property, Position::new(2, 4));
+    let Some(tower_lsp_server::ls_types::Hover {
+        contents:
+            tower_lsp_server::ls_types::HoverContents::Scalar(
+                tower_lsp_server::ls_types::MarkedString::String(text),
+            ),
+        ..
+    }) = result
+    else {
+        panic!("expected property hover");
+    };
+    assert_eq!(text, "**lib**");
+
+    let struct_field = "struct Point { len }\n";
+    let result = hover.hover(struct_field, Position::new(0, 15));
+    let Some(tower_lsp_server::ls_types::Hover {
+        contents:
+            tower_lsp_server::ls_types::HoverContents::Scalar(
+                tower_lsp_server::ls_types::MarkedString::String(text),
+            ),
+        ..
+    }) = result
+    else {
+        panic!("expected field hover");
+    };
+    assert_eq!(text, "**len**");
+}
+
+#[test]
 fn hover_does_not_describe_builtin_for_shadowed_local() {
     let content = "let print = 1\nprint(1)\n";
     let hover = MpHover::new()
