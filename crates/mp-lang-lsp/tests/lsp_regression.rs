@@ -2700,6 +2700,23 @@ fn nested_property_completion_does_not_resolve_module_alias() {
 }
 
 #[test]
+fn document_highlights_include_deferred_top_level_references() {
+    let content = "let f = fn() { later }\nlet later = 42\nlater\n";
+    let highlights = MpRename::new()
+        .document_highlights(
+            content,
+            Position::new(0, 16),
+            "file:///main.mp",
+            &std::collections::HashMap::new(),
+        )
+        .expect("deferred highlights");
+    assert_eq!(highlights.len(), 3, "{highlights:?}");
+    assert_eq!(highlights[0].range.start, Position::new(0, 15));
+    assert_eq!(highlights[1].range.start, Position::new(1, 4));
+    assert_eq!(highlights[2].range.start, Position::new(2, 0));
+}
+
+#[test]
 fn document_highlights_answer_local_and_module_member_occurrences() {
     let content = "let value = 1\nlet other = value + value\n";
     let highlights = MpRename::new()

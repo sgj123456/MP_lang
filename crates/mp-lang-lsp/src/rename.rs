@@ -132,9 +132,34 @@ impl MpRename {
         let index = build_index(content)?;
         let document = parse_document(content);
         let token = identifier_token_at(&document.tokens, position)?;
-        let id = *index.spans.get(&(token.span.line, token.span.column))?;
-        let binding = &index.bindings[id];
-        let mut spans = binding.occurrences.clone();
+        let key = (token.span.line, token.span.column);
+        let (name, mut spans) = if let Some(&id) = index.spans.get(&key) {
+            let binding = &index.bindings[id];
+            (binding.name.clone(), binding.occurrences.clone())
+        } else {
+            // A deferred closure may reference a later top-level `let` before
+            // the declaration is visited; include both the declaration and the
+            // unresolved reference occurrences in this document.
+            let TokenKind::Identifier(name) = &token.kind else {
+                return None;
+            };
+            if !index
+                .free_references
+                .get(name)
+                .is_some_and(|spans| spans.contains(&token.span))
+            {
+                return None;
+            }
+            let binding = index
+                .bindings
+                .iter()
+                .find(|binding| binding.global && binding.renameable && binding.name == *name)?;
+            let mut spans = binding.occurrences.clone();
+            if let Some(free) = index.free_references.get(name) {
+                spans.extend(free.iter().copied());
+            }
+            (name.clone(), spans)
+        };
         spans.sort_by_key(|span| (span.line, span.column));
         spans.dedup_by_key(|span| (span.line, span.column));
         if spans.is_empty() {
@@ -144,7 +169,7 @@ impl MpRename {
             spans
                 .into_iter()
                 .map(|span| DocumentHighlight {
-                    range: name_range(span, &binding.name),
+                    range: name_range(span, &name),
                     kind: Some(DocumentHighlightKind::TEXT),
                 })
                 .collect(),
