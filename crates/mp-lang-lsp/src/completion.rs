@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
-    BUILTINS, builtin, defined_before, document_directory, find_import_path_for_alias,
+    BUILTINS, builtin, defined_before, document_directory, find_import_path_for_alias_at,
     infer_type_with_vars, parse_document, resolve_import_path, utf16_column_to_char_index,
     visible_local_bindings,
 };
@@ -322,7 +322,8 @@ impl MpCompleter {
                 })
                 .collect();
         }
-        let Some(import_path) = find_import_path_for_alias(&document.ast, receiver) else {
+        let Some(import_path) = find_import_path_for_alias_at(&document.ast, receiver, position)
+        else {
             return Vec::new();
         };
         let Some(uri) = uri else {
@@ -444,7 +445,7 @@ impl MpCompleter {
         if visible_local_bindings(&document.ast, position).contains(receiver) {
             return None;
         }
-        let import_path = find_import_path_for_alias(&document.ast, receiver)?;
+        let import_path = find_import_path_for_alias_at(&document.ast, receiver, position)?;
         let uri = uri?;
         let resolved = resolve_import_path(&import_path, uri)?;
         let module_uri = Uri::from_file_path(&resolved).map(|module_uri| module_uri.to_string());

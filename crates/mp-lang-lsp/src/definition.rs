@@ -6,7 +6,7 @@ use tower_lsp_server::ls_types::*;
 use crate::modules::{module_member_at, module_member_occurrences};
 use crate::rename::MpRename;
 use crate::shared::{
-    find_import_path_for_alias, is_builtin_function, name_range, parse_document,
+    find_import_path_for_alias_at, is_builtin_function, name_range, parse_document,
     resolve_import_path, visible_local_bindings,
 };
 use crate::symbols::MpSymbols;
@@ -58,7 +58,8 @@ impl MpDefinition {
         }
         if let Some((receiver, member)) = module_member_at(tokens, line, col)
             && !visible_local_bindings(&document.ast, position).contains(&receiver)
-            && let Some(import_path) = find_import_path_for_alias(&document.ast, &receiver)
+            && let Some(import_path) =
+                find_import_path_for_alias_at(&document.ast, &receiver, position)
             && let Some(definition) =
                 module_member_definition(&import_path, &member, uri, documents)
         {

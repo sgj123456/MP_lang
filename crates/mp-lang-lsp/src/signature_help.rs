@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
-    builtin, find_import_path_for_alias, parse_document, resolve_import_path,
+    builtin, find_import_path_for_alias_at, parse_document, resolve_import_path,
     visible_local_bindings,
 };
 use mp_lang::lexer::{Token, TokenKind};
@@ -107,7 +107,7 @@ impl MpSignatureHelp {
         };
 
         let params = if let Some(receiver) = qualified_receiver {
-            module_function_params(&document.ast, receiver, name, uri, documents)?
+            module_function_params(&document.ast, receiver, name, position, uri, documents)?
         } else {
             let mut signatures = HashMap::new();
             collect_signatures(&document.ast, &mut signatures);
@@ -227,11 +227,12 @@ fn module_function_params(
     ast: &[Stmt],
     receiver: &str,
     function: &str,
+    position: Position,
     uri: Option<&str>,
     documents: &HashMap<String, String>,
 ) -> Option<Vec<String>> {
     let uri = uri?;
-    let import_path = find_import_path_for_alias(ast, receiver)?;
+    let import_path = find_import_path_for_alias_at(ast, receiver, position)?;
     let resolved = resolve_import_path(&import_path, uri)?;
     let module_uri = Uri::from_file_path(&resolved).map(|uri| uri.to_string());
     let source = module_uri

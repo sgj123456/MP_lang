@@ -6,7 +6,7 @@ use tower_lsp_server::ls_types::*;
 use crate::modules::{module_exports, module_member_at};
 use crate::rename::MpRename;
 use crate::shared::{
-    find_import_path_for_alias, parse_document, resolve_import_path, utf16_column_to_char_index,
+    find_import_path_for_alias_at, parse_document, resolve_import_path, utf16_column_to_char_index,
 };
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -302,7 +302,11 @@ fn member_typo_edit(
     if token_name.as_str() != member.as_str() {
         return None;
     }
-    let import_path = find_import_path_for_alias(&document.ast, &alias)?;
+    let position = Position::new(
+        diagnostic.range.start.line,
+        diagnostic.range.start.character,
+    );
+    let import_path = find_import_path_for_alias_at(&document.ast, &alias, position)?;
     let resolved = resolve_import_path(&import_path, uri)?;
     let module_uri = tower_lsp_server::ls_types::Uri::from_file_path(&resolved)?.to_string();
     let source = documents

@@ -2041,6 +2041,58 @@ fn hover_ignores_module_origin_for_expression_body_param_shadowing() {
 }
 
 #[test]
+fn module_aliases_resolve_innermost_import_in_scope() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_scoped_import_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let a_path = dir.join("a.mp");
+    let b_path = dir.join("b.mp");
+    std::fs::write(&a_path, "let alpha = 1\n").unwrap();
+    std::fs::write(&b_path, "let beta = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let a_uri = Uri::from_file_path(a_path.canonicalize().unwrap()).unwrap();
+    let b_uri = Uri::from_file_path(b_path.canonicalize().unwrap()).unwrap();
+    let content = "import \"a.mp\" as lib\nfn first() {\n    import \"b.mp\" as lib\n    lib.beta\n}\nfn second() {\n    import \"a.mp\" as lib\n    lib.alpha\n}\nlet x = lib.alpha\n";
+
+    let hover = MpHover::new();
+    let inner = hover
+        .hover_with_uri(content, Position::new(3, 8), Some(&uri))
+        .unwrap();
+    let text = format!("{:?}", inner.contents);
+    assert!(text.contains("b.mp"), "{text}");
+    assert!(!text.contains("a.mp"), "{text}");
+    let outer = hover
+        .hover_with_uri(content, Position::new(9, 12), Some(&uri))
+        .unwrap();
+    let text = format!("{:?}", outer.contents);
+    assert!(text.contains("a.mp"), "{text}");
+    assert!(!text.contains("b.mp"), "{text}");
+
+    let definition = MpDefinition::new();
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(content, Position::new(3, 8), &uri)
+    else {
+        panic!("expected inner module member definition");
+    };
+    assert_eq!(location.uri, b_uri);
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(content, Position::new(9, 12), &uri)
+    else {
+        panic!("expected outer module member definition");
+    };
+    assert_eq!(location.uri, a_uri);
+
+    let completions = MpCompleter::new().complete_with_uri(
+        "import \"a.mp\" as lib\nfn first() {\n    import \"b.mp\" as lib\n    lib.\n}\n",
+        Position::new(3, 8),
+        Some(&uri),
+    );
+    let labels: Vec<_> = completions.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["beta"], "{labels:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn module_member_definition_ignores_shadowed_alias() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_def_shadow_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

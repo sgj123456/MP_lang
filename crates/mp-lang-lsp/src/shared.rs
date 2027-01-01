@@ -632,6 +632,106 @@ fn collect_visible_in_expr(
     }
 }
 
+/// Find the import path string bound to `alias` at `position`, preferring
+/// imports declared in the innermost enclosing scope before `position`.
+pub fn find_import_path_for_alias_at(
+    ast: &[Stmt],
+    alias: &str,
+    position: Position,
+) -> Option<String> {
+    import_in_stmts_at(ast, alias, position, None)
+}
+
+fn position_at_or_after_span(position: Position, span: Span) -> bool {
+    !position_before_span(position, span)
+}
+
+fn import_in_stmts_at(
+    stmts: &[Stmt],
+    alias: &str,
+    position: Position,
+    scope_end: Option<Span>,
+) -> Option<String> {
+    for (index, stmt) in stmts.iter().enumerate() {
+        let stmt_end = stmts.get(index + 1).map(|next| next.span).or(scope_end);
+        if !position_at_or_after_span(position, stmt.span)
+            || !stmt_end.is_none_or(|end| position_before_span(position, end))
+        {
+            continue;
+        }
+        let nested = match &stmt.kind {
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => None,
+            StmtKind::Let { value, .. } => import_in_expr_at(value, alias, position, stmt_end),
+            StmtKind::Function { body, .. } => import_in_expr_at(body, alias, position, stmt_end),
+            StmtKind::Struct { fields, .. } => fields.iter().find_map(|(_, default)| {
+                default
+                    .as_ref()
+                    .and_then(|expr| import_in_expr_at(expr, alias, position, stmt_end))
+            }),
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                import_in_expr_at(expr, alias, position, stmt_end)
+            }
+        };
+        if nested.is_some() {
+            return nested;
+        }
+    }
+    let mut path = None;
+    for stmt in stmts {
+        if let StmtKind::Import {
+            path: import_path,
+            alias: name,
+            alias_span,
+            ..
+        } = &stmt.kind
+            && name == alias
+            && defined_before(*alias_span, position)
+        {
+            path = Some(import_path.clone());
+        }
+    }
+    path
+}
+
+fn import_in_expr_at(
+    expr: &Expr,
+    alias: &str,
+    position: Position,
+    end: Option<Span>,
+) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Block(stmts) => {
+            if !defined_before(expr.span, position) {
+                import_in_stmts_at(stmts, alias, position, Some(expr.span))
+            } else {
+                None
+            }
+        }
+        ExprKind::Lambda { body, .. } => {
+            if position_at_or_after_span(position, expr.span)
+                && end.is_none_or(|end| position_before_span(position, end))
+            {
+                import_in_expr_at(body, alias, position, end)
+            } else {
+                None
+            }
+        }
+        _ => {
+            let children = expr.children();
+            for (index, child) in children.iter().enumerate() {
+                let child_end = children.get(index + 1).map(|next| next.span).or(end);
+                if let Some(path) = import_in_expr_at(child, alias, position, child_end) {
+                    return Some(path);
+                }
+            }
+            None
+        }
+    }
+}
+
 /// Find the import path string bound to `alias` anywhere in `ast`.
 pub fn find_import_path_for_alias(ast: &[Stmt], alias: &str) -> Option<String> {
     fn in_expr(expr: &Expr, alias: &str) -> Option<String> {

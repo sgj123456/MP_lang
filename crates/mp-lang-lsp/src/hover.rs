@@ -1,12 +1,9 @@
 use crate::modules::module_member_at;
 use crate::shared::{
-    builtin, find_import_path_for_alias, parse_document, resolve_import_path,
+    builtin, find_import_path_for_alias_at, parse_document, resolve_import_path,
     visible_local_bindings,
 };
-use mp_lang::{
-    lexer::TokenKind,
-    parser::{Expr, ExprKind, Stmt, StmtKind},
-};
+use mp_lang::{lexer::TokenKind, parser::Stmt};
 use tower_lsp_server::ls_types::*;
 
 #[derive(Debug)]
@@ -74,9 +71,7 @@ impl MpHover {
                 if let Some(spec) = builtin(name) {
                     format!("**{}**\n\n{}", name, spec.doc)
                 } else if !shadowed
-                    && let Some(path) =
-                        import_path_for_alias(ast, token.span.line, token.span.column)
-                            .or_else(|| find_import_path_for_alias(ast, name))
+                    && let Some(path) = find_import_path_for_alias_at(ast, name, token_position)
                 {
                     format!("**{name}** - Module imported from `{path}`")
                 } else if let Some(receiver) =
@@ -84,7 +79,8 @@ impl MpHover {
                         .filter(|(_, member)| member == name)
                         .map(|(receiver, _)| receiver)
                     && !visible_local_bindings(ast, token_position).contains(&receiver)
-                    && let Some(import_path) = find_import_path_for_alias(ast, &receiver)
+                    && let Some(import_path) =
+                        find_import_path_for_alias_at(ast, &receiver, token_position)
                     && let Some(uri) = uri
                     && resolve_import_path(&import_path, uri).is_some()
                 {
@@ -111,7 +107,8 @@ impl MpHover {
                         .filter(|(_, member)| member == s)
                         .map(|(receiver, _)| receiver)
                     && !visible_local_bindings(ast, token_position).contains(&receiver)
-                    && let Some(import_path) = find_import_path_for_alias(ast, &receiver)
+                    && let Some(import_path) =
+                        find_import_path_for_alias_at(ast, &receiver, token_position)
                     && let Some(uri) = uri
                     && resolve_import_path(&import_path, uri).is_some()
                 {
@@ -157,59 +154,4 @@ impl MpHover {
             range: None,
         })
     }
-}
-
-fn import_path_for_alias(ast: &[Stmt], line: usize, column: usize) -> Option<String> {
-    for stmt in ast {
-        match &stmt.kind {
-            StmtKind::Import {
-                path, alias_span, ..
-            } if alias_span.line == line && alias_span.column == column => {
-                return Some(path.clone());
-            }
-            StmtKind::Let { value, .. } => {
-                if let Some(path) = import_path_in_expr(value, line, column) {
-                    return Some(path);
-                }
-            }
-            StmtKind::Function { body, .. } => {
-                if let Some(path) = import_path_in_expr(body, line, column) {
-                    return Some(path);
-                }
-            }
-            StmtKind::Struct { fields, .. } => {
-                for (_, default) in fields {
-                    if let Some(expr) = default
-                        && let Some(path) = import_path_in_expr(expr, line, column)
-                    {
-                        return Some(path);
-                    }
-                }
-            }
-            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                if let Some(path) = import_path_in_expr(expr, line, column) {
-                    return Some(path);
-                }
-            }
-            StmtKind::Break
-            | StmtKind::Continue
-            | StmtKind::Return(None)
-            | StmtKind::Import { .. } => {}
-        }
-    }
-    None
-}
-
-fn import_path_in_expr(expr: &Expr, line: usize, column: usize) -> Option<String> {
-    if let ExprKind::Block(stmts) = &expr.kind
-        && let Some(path) = import_path_for_alias(stmts, line, column)
-    {
-        return Some(path);
-    }
-    for child in expr.children() {
-        if let Some(path) = import_path_in_expr(child, line, column) {
-            return Some(path);
-        }
-    }
-    None
 }

@@ -5,7 +5,7 @@ use tower_lsp_server::ls_types::*;
 
 use crate::rename::WorkspaceOccurrence;
 use crate::shared::{
-    find_import_path_for_alias, parse_document, resolve_import_path, visible_local_bindings,
+    find_import_path_for_alias_at, parse_document, resolve_import_path, visible_local_bindings,
 };
 use mp_lang::lexer::{Span, Token, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -167,7 +167,7 @@ pub fn module_member_occurrences(
     if visible_local_bindings(&document.ast, position).contains(&alias) {
         return None;
     }
-    let import_path = find_import_path_for_alias(&document.ast, &alias)?;
+    let import_path = find_import_path_for_alias_at(&document.ast, &alias, position)?;
     let target = resolve_import_path(&import_path, uri)?;
     let module_uri = Uri::from_file_path(&target)?.to_string();
     let module_source = documents
