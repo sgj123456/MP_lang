@@ -396,10 +396,13 @@ impl Parser {
 
                 if self.match_token(&TokenKind::LeftParen) {
                     let args = self.parse_call_args();
-                    return Expr {
+                    let call = Expr {
                         kind: ExprKind::FunctionCall { name, args },
                         span,
                     };
+                    // A call expression is itself a primary, so allow chained
+                    // property/index/call postfix operations such as f().x.
+                    return self.postfix_expression(call);
                 }
                 Expr {
                     kind: ExprKind::Variable(name),

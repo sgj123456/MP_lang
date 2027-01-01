@@ -376,3 +376,23 @@ fn string_collection_and_math_builtins_work() {
         assert!(eval_source(source).is_err(), "{source}");
     }
 }
+
+#[test]
+fn call_expressions_support_postfix_chaining() {
+    assert_eq!(
+        eval_source("fn make() { return {\"a\": 3} }; make().a").unwrap(),
+        int(3)
+    );
+    assert_eq!(
+        eval_source("fn list() { return [4, 5] }; list()[1]").unwrap(),
+        int(5)
+    );
+    assert_eq!(
+        eval_source("fn make() { return fn(x) x + 1 }; make()(4)").unwrap(),
+        int(5)
+    );
+    assert_eq!(
+        eval_source("struct Point { x }; fn build() { return Point(7) }; build().x").unwrap(),
+        int(7)
+    );
+}
