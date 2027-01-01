@@ -1995,3 +1995,46 @@ fn hover_ignores_module_origin_for_shadowed_aliases() {
     assert!(text.contains("Module export from"), "{text}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_definition_ignores_shadowed_alias() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_def_shadow_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content =
+        "import \"lib.mp\" as lib\nfn f(lib) {\n    return lib.value\n}\nlet x = lib.value\n";
+    let definition = MpDefinition::new();
+    assert!(
+        definition
+            .goto_definition(content, Position::new(2, 17), &uri)
+            .is_none()
+    );
+    assert!(
+        definition
+            .goto_definition(content, Position::new(4, 13), &uri)
+            .is_some()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn module_signature_help_ignores_shadowed_alias() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_sig_shadow_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "fn greet(a, b) { return a }\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nfn f(lib) {\n    lib.greet(\n}\nlet x = lib.greet(\n";
+    let help = MpSignatureHelp::new();
+    assert!(
+        help.signature_help_with_uri(content, Position::new(2, 14), Some(&uri))
+            .is_none()
+    );
+    let module_help = help
+        .signature_help_with_uri(content, Position::new(4, 18), Some(&uri))
+        .expect("module signature");
+    assert_eq!(module_help.signatures[0].label, "lib.greet(a, b)");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

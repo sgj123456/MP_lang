@@ -2,7 +2,10 @@ use std::collections::HashMap;
 
 use tower_lsp_server::ls_types::*;
 
-use crate::shared::{builtin, find_import_path_for_alias, parse_document, resolve_import_path};
+use crate::shared::{
+    builtin, find_import_path_for_alias, parse_document, resolve_import_path,
+    visible_local_bindings,
+};
 use mp_lang::lexer::{Token, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
 
@@ -92,7 +95,11 @@ impl MpSignatureHelp {
                 TokenKind::Dot | TokenKind::Colon
             ) {
             match &before_cursor[open_index - 3].kind {
-                TokenKind::Identifier(receiver) => Some(receiver.as_str()),
+                TokenKind::Identifier(receiver)
+                    if !visible_local_bindings(&document.ast, position).contains(receiver) =>
+                {
+                    Some(receiver.as_str())
+                }
                 _ => None,
             }
         } else {

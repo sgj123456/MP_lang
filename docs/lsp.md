@@ -76,7 +76,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### definition / references
 
 - `goto_definition_workspace` 先在当前文档解析，未命中时按同名在其它打开文档的声明符号中查找，供 `server` 的 `textDocument/definition` 使用。
-- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义；`import ... as alias` 的定义位于别名声明的 `alias_span`；光标位于 `import "path"` 的路径字符串上时，相对当前文件路径解析并跳转到对应的模块文件（仅文件存在且源 URI 为 `file://` 时生效）；光标位于 `alias.member` 的成员名或 `alias["member"]` 的字符串键上时，解析模块文件（若模块也在打开文档中则优先使用未保存内容）并跳转到其顶层定义位置。
+- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义；`import ... as alias` 的定义位于别名声明的 `alias_span`；光标位于 `import "path"` 的路径字符串上时，相对当前文件路径解析并跳转到对应的模块文件（仅文件存在且源 URI 为 `file://` 时生效）；光标位于 `alias.member` 的成员名或 `alias["member"]` 的字符串键上时，若别名未被局部绑定遮蔽，则解析模块文件（若模块也在打开文档中则优先使用未保存内容）并跳转到其顶层定义位置。
 - `references_workspace` 使用与 rename 相同的 AST 作用域索引：顶层绑定在打开文档间视为 workspace 全局符号，跨文档收集定义与未解析引用；局部遮蔽的引用不会被混入，范围使用 UTF-16 `name_range`。
 - 对 `alias.member` 模块成员引用，`references_workspace` 与 `workspace_occurrences`/rename 会通过 `modules` 解析对应模块文件（若模块也在打开文档中则优先使用其未保存内容）：使用作用域感知索引收集模块源文件中该顶层导出绑定的声明/引用（不会误改同名局部遮蔽变量），以及当前与其它打开文档中导入同一 canonical 模块的 `alias.member` 与 `alias["member"]` 访问（支持跨文件重命名）；导入方中若别名被局部 `let`/参数/`fn`/`struct`/Lambda 参数遮蔽，则不收集该处访问。
 
@@ -100,7 +100,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### signature_help
 
 - 通过 token 回溯定位光标所在最内层未闭合 `(`，跳过注释/换行并处理嵌套括号，按顶层逗号计算 `active_parameter`。
-- 从 AST 收集函数参数与结构体字段作为签名；内置函数使用 `shared::BUILTINS` 的文档首段作为标签；对 `alias.func(` 或 `alias.Type(` 形式，在文档为 `file://` URI 时读取模块文件（若模块也在打开文档中则优先使用未保存内容）并以 `alias.func(...)` 标签展示模块导出函数或结构体构造器签名参数。
+- 从 AST 收集函数参数与结构体字段作为签名；内置函数使用 `shared::BUILTINS` 的文档首段作为标签；对 `alias.func(` 或 `alias.Type(` 形式，在文档为 `file://` URI 且别名未被局部绑定遮蔽时读取模块文件（若模块也在打开文档中则优先使用未保存内容）并以 `alias.func(...)` 标签展示模块导出函数或结构体构造器签名参数。
 - `server` 声明 `signature_help_provider`，触发字符为 `(` 与 `,`。
 
 ### code_actions
