@@ -54,7 +54,7 @@ impl LanguageServer for MpLanguageServer {
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                    TextDocumentSyncKind::FULL,
+                    TextDocumentSyncKind::INCREMENTAL,
                 )),
                 completion_provider: Some(CompletionOptions {
                     resolve_provider: Some(false),
@@ -113,15 +113,16 @@ impl LanguageServer for MpLanguageServer {
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
         let uri = params.text_document.uri.to_string();
-        let Some(change) = params.content_changes.last() else {
+        if params.content_changes.is_empty() {
             return;
-        };
-        let content = change.text.clone();
-
-        {
-            let mut docs = self.documents.write().await;
-            docs.insert(uri.clone(), content.clone());
         }
+        let content = {
+            let mut docs = self.documents.write().await;
+            let previous = docs.remove(&uri).unwrap_or_default();
+            let content = crate::shared::apply_content_changes(previous, &params.content_changes);
+            docs.insert(uri.clone(), content.clone());
+            content
+        };
 
         self.diagnostics.publish(&self.client, &uri, &content).await;
     }

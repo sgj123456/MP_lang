@@ -325,3 +325,122 @@ async fn workspace_symbol_search_uses_open_documents() {
     assert!(symbols.as_array().unwrap().is_empty());
     request(&mut service, "shutdown", json!(null), 4).await;
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn incremental_document_changes_update_analysis() {
+    let mut service = service_with_drained_client();
+    let init = request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    assert_eq!(
+        init["capabilities"]["textDocumentSync"],
+        json!(2),
+        "server should advertise incremental sync: {init}"
+    );
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+
+    let uri = "file:///incremental.mp";
+    open_document(&mut service, uri, "let value = 1\n").await;
+    notify(
+        &mut service,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 2},
+            "contentChanges": [{
+                "range": {
+                    "start": {"line": 1, "character": 0},
+                    "end": {"line": 1, "character": 0}
+                },
+                "text": "fn greet() { return value }\n"
+            }]
+        }),
+    )
+    .await;
+    let symbols = request(
+        &mut service,
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": uri}}),
+        2,
+    )
+    .await;
+    let names: Vec<&str> = symbols
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|symbol| symbol["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"greet"),
+        "symbols after incremental edit: {symbols}"
+    );
+
+    notify(
+        &mut service,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 3},
+            "contentChanges": [
+                {
+                    "range": {
+                        "start": {"line": 1, "character": 3},
+                        "end": {"line": 1, "character": 8}
+                    },
+                    "text": "hello"
+                },
+                {
+                    "range": {
+                        "start": {"line": 0, "character": 4},
+                        "end": {"line": 0, "character": 9}
+                    },
+                    "text": "count"
+                }
+            ]
+        }),
+    )
+    .await;
+    let hover = request(
+        &mut service,
+        "textDocument/hover",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 1, "character": 4}
+        }),
+        3,
+    )
+    .await;
+    let hover_text = hover["contents"]
+        .as_str()
+        .or_else(|| hover["contents"]["value"].as_str())
+        .unwrap_or("");
+    assert!(
+        hover_text.contains("hello"),
+        "hover after second edit: {hover}"
+    );
+
+    notify(
+        &mut service,
+        "textDocument/didChange",
+        json!({
+            "textDocument": {"uri": uri, "version": 4},
+            "contentChanges": [{"text": "let replaced = 1\n"}]
+        }),
+    )
+    .await;
+    let symbols = request(
+        &mut service,
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": uri}}),
+        4,
+    )
+    .await;
+    let names: Vec<&str> = symbols
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|symbol| symbol["name"].as_str())
+        .collect();
+    assert!(
+        !names.contains(&"hello"),
+        "symbols after full replacement: {symbols}"
+    );
+
+    request(&mut service, "shutdown", json!(null), 5).await;
+}

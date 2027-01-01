@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use tower_lsp_server::ls_types::{Position, Range};
+use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent};
 
 use mp_lang::lexer::{LexerError, Span, Token, TokenKind, tokenize_with_errors};
 use mp_lang::number::Number;
@@ -376,9 +376,100 @@ pub fn utf16_column_to_char_index(line: &str, utf16_column: u32) -> usize {
     line.chars().count()
 }
 
+/// Convert an LSP position into a UTF-8 byte offset in `content`.
+/// Positions beyond the end of a line are clamped to the line end; lines
+/// beyond the document return `None`.
+pub fn position_to_byte_offset(content: &str, position: Position) -> Option<usize> {
+    let mut line_start = 0usize;
+    let mut line_number = 0u32;
+    for segment in content.split_inclusive('\n') {
+        if line_number == position.line {
+            let line_without_newline = segment.strip_suffix('\n').unwrap_or(segment);
+            let line = line_without_newline
+                .strip_suffix('\r')
+                .unwrap_or(line_without_newline);
+            let char_index = utf16_column_to_char_index(line, position.character);
+            let byte_in_line: usize = line.chars().take(char_index).map(char::len_utf8).sum();
+            return Some(line_start + byte_in_line);
+        }
+        line_start += segment.len();
+        line_number += 1;
+    }
+    if line_number == position.line {
+        Some(content.len())
+    } else {
+        None
+    }
+}
+
+/// Apply LSP content changes in order. Range edits are converted from UTF-16
+/// positions to byte offsets; invalid ranges are ignored rather than panicking.
+pub fn apply_content_changes(
+    mut content: String,
+    changes: &[TextDocumentContentChangeEvent],
+) -> String {
+    for change in changes {
+        let Some(range) = change.range else {
+            content = change.text.clone();
+            continue;
+        };
+        let (Some(start), Some(end)) = (
+            position_to_byte_offset(&content, range.start),
+            position_to_byte_offset(&content, range.end),
+        ) else {
+            continue;
+        };
+        if start <= end
+            && end <= content.len()
+            && content.is_char_boundary(start)
+            && content.is_char_boundary(end)
+        {
+            content.replace_range(start..end, &change.text);
+        }
+    }
+    content
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_content_changes_handles_utf16_ranges_and_full_replacements() {
+        use tower_lsp_server::ls_types::TextDocumentContentChangeEvent;
+
+        let edit = |start_line, start_character, end_line, end_character, text: &str| {
+            TextDocumentContentChangeEvent {
+                range: Some(Range::new(
+                    Position::new(start_line, start_character),
+                    Position::new(end_line, end_character),
+                )),
+                range_length: None,
+                text: text.to_string(),
+            }
+        };
+        let content = "let s = \"😀\" + 1\nprint(s)\n";
+        // The emoji occupies two UTF-16 code units, so `+` is at UTF-16 column 13.
+        let updated = apply_content_changes(content.to_string(), &[edit(0, 13, 0, 14, "*")]);
+        assert_eq!(updated, "let s = \"😀\" * 1\nprint(s)\n");
+
+        let multiple = apply_content_changes(
+            content.to_string(),
+            &[
+                edit(1, 0, 1, 5, "log"),
+                TextDocumentContentChangeEvent {
+                    range: None,
+                    range_length: None,
+                    text: "let x = 2".to_string(),
+                },
+            ],
+        );
+        assert_eq!(multiple, "let x = 2");
+
+        // Out-of-range edits are ignored instead of panicking.
+        let ignored = apply_content_changes(content.to_string(), &[edit(99, 0, 99, 1, "x")]);
+        assert_eq!(ignored, content);
+    }
 
     #[test]
     fn parse_cache_reuses_entries_and_evicts_least_recently_used() {

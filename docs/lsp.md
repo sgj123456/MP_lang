@@ -111,7 +111,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### server
 
-- `did_change` 取最后一份内容变更，`did_close` 清理诊断并解析 URI；格式化请求调用独立的 `mp_lang_formatter::format_code`。
+- `did_change` 按顺序应用增量或全量内容变更（UTF-16 范围换算为字节偏移），`did_close` 清理诊断并解析 URI；格式化请求调用独立的 `mp_lang_formatter::format_code`。
 - 实现 `workspace/symbol`（trait 方法名 `symbol`）跨所有打开的文档搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
 
 ## 5. 与核心库的一致性清单
