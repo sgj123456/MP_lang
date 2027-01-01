@@ -13,9 +13,10 @@ Cargo.toml (workspace)
 ├── crates/mp-lang-formatter  # lib mp_lang_formatter
 │   └── src/lib.rs            # AST 格式化器
 ├── crates/mp-lang-lsp        # lib mp_lang_lsp + bin mp-lang-lsp
-│   ├── src/shared.rs         # builtin 表、类型推断、解析缓存、UTF-16 工具
-│   ├── src/diagnostics.rs
-│   ├── src/completion.rs / definition.rs / hover.rs
+│   ├── src/shared.rs         # builtin 表、类型推断、解析缓存、UTF-16 与模块路径工具
+│   ├── src/diagnostics.rs / code_actions.rs
+│   ├── src/completion.rs / definition.rs / hover.rs / signature_help.rs
+│   ├── src/formatting.rs / rename.rs / modules.rs
 │   ├── src/inlay_hint.rs / symbols.rs / server.rs
 │   └── src/main.rs           # LSP stdio 入口
 └── crates/mp-cli             # bin mp
