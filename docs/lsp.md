@@ -33,7 +33,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `MpDiagnostics::analyze_with_ast(content)` 使用缓存解析，一次遍历收集声明、一次遍历检查使用，返回诊断、变量类型列表与 AST。
 - 声明预扫描 `decl_scopes` 用于重复定义与初始化表达式类型推断；检查阶段 `scopes` 用于变量使用与类型。
 - 函数/结构体绑定同样按作用域管理（`decl_callables`/`callables`）：顶层声明预先提升到根作用域，嵌套声明仅在所在块内、且在其定义语句之后可见；同作用域内与变量重名或重复参数会报告诊断，嵌套声明允许遮蔽外层函数/内置函数。
-- `import "path" as alias` 将 `alias` 声明为 `object` 类型变量：参与 `MP003` 重复定义、未定义检查与 `MP016` 未使用变量提示；当文档具有 `file://` URI（或 CLI `--lint` 提供文件路径）时，额外按导入方目录解析模块路径，无法解析时在路径字符串处报告 `MP017`（ERROR）；无文件路径时跳过存在性检查。模块文件可正常解析时，`alias.member` 访问未导出的 `member` 会在成员位置报告 `MP018`（ERROR）；服务器发布诊断时传入打开文档集合，若被导入模块也在打开文档中则优先使用其未保存内容分析导出成员；收到 `workspace/didChangeWatchedFiles` 且变更路径以 `.mp` 结尾时，会为所有打开文档重新计算并发布诊断（例如磁盘上的模块文件补全导出后清除 `MP018`）。
+- `import "path" as alias` 将 `alias` 声明为 `object` 类型变量：参与 `MP003` 重复定义、未定义检查与 `MP016` 未使用变量提示；当文档具有 `file://` URI（或 CLI `--lint` 提供文件路径）时，额外按导入方目录解析模块路径，无法解析时在路径字符串处报告 `MP017`（ERROR）；无文件路径时跳过存在性检查。模块文件可正常解析时，`alias.member` 访问未导出的 `member` 会在成员位置报告 `MP018`（ERROR）；服务器发布诊断时传入打开文档集合，若被导入模块也在打开文档中则优先使用其未保存内容分析导出成员；收到 `workspace/didChangeWatchedFiles` 且变更路径以 `.mp` 结尾时，会为所有打开文档重新计算并发布诊断（例如磁盘上的模块文件补全导出后清除 `MP018`）。若当前文档是其它打开文档导入的模块，则其顶层 `let`/`import` 绑定均视为潜在导出，不报告 `MP016` 未使用警告。
 - 函数/Lambda 检查时推入参数作用域、递增 `function_depth`、重置 `loop_depth`，保证 `return/break/continue` 合法性一致。
 - 函数、Lambda 与结构体默认值等延迟求值闭包可通过 `deferred_depth` 引用文本顺序之后声明的顶层 `let`（与运行时闭包捕获环境一致）；普通顶层语句仍按顺序解析，后续 `let` 不提前可见。被延迟闭包引用的顶层变量不会误报 `MP016`。
 - 调用检查：

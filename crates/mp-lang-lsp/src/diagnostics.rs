@@ -159,7 +159,21 @@ impl MpDiagnostics {
         }
 
         let mut analyzer = StaticAnalyzer::new();
-        let (static_diagnostics, variable_types) = analyzer.analyze(&document.ast);
+        let (mut static_diagnostics, variable_types) = analyzer.analyze(&document.ast);
+        if let Some(uri) = uri
+            && !documents.is_empty()
+        {
+            let exported = exported_spans_if_imported(&document.ast, uri, documents);
+            if !exported.is_empty() {
+                static_diagnostics.retain(|diagnostic| {
+                    diagnostic.code != Some(NumberOrString::String("MP016".to_string()))
+                        || !exported.contains(&(
+                            diagnostic.range.start.line,
+                            diagnostic.range.start.character,
+                        ))
+                });
+            }
+        }
         diagnostics.extend(static_diagnostics);
         if let Some(uri) = uri {
             collect_import_path_diagnostics(&document.ast, uri, documents, &mut diagnostics);
@@ -167,6 +181,52 @@ impl MpDiagnostics {
 
         (diagnostics, variable_types, document.ast.clone())
     }
+}
+
+fn exported_spans_if_imported(
+    ast: &[Stmt],
+    uri: &str,
+    documents: &HashMap<String, String>,
+) -> HashSet<(u32, u32)> {
+    let Some(canonical) = Uri::from_str(uri).ok().and_then(|source_uri| {
+        source_uri
+            .to_file_path()
+            .and_then(|path| path.canonicalize().ok())
+    }) else {
+        return HashSet::new();
+    };
+    let imported = documents.iter().any(|(doc_uri, doc_content)| {
+        if doc_uri == uri {
+            return false;
+        }
+        crate::modules::collect_import_bindings(&parse_document(doc_content).ast)
+            .iter()
+            .any(|(path, _)| {
+                resolve_import_path(path, doc_uri).as_deref() == Some(canonical.as_path())
+            })
+    });
+    if !imported {
+        return HashSet::new();
+    }
+    let mut spans = HashSet::new();
+    for stmt in ast {
+        match &stmt.kind {
+            StmtKind::Let { name_span, .. } => {
+                spans.insert((
+                    name_span.line.saturating_sub(1) as u32,
+                    name_span.column.saturating_sub(1) as u32,
+                ));
+            }
+            StmtKind::Import { alias_span, .. } => {
+                spans.insert((
+                    alias_span.line.saturating_sub(1) as u32,
+                    alias_span.column.saturating_sub(1) as u32,
+                ));
+            }
+            _ => {}
+        }
+    }
+    spans
 }
 
 fn collect_import_path_diagnostics(

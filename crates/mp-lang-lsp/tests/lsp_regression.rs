@@ -1463,3 +1463,43 @@ fn module_member_rename_ignores_shadowed_locals_in_module() {
     assert_eq!(module_edits[0].range.start.line, 0);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn diagnostics_suppress_unused_exports_of_imported_module() {
+    let dir =
+        std::env::temp_dir().join(format!("mp_lsp_module_export_lint_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    let module_source = "let version = \"1.0\"\nlet hidden = 2\n";
+    std::fs::write(&module_path, module_source).unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(module_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(uri.clone(), module_source.to_string());
+    docs.insert(
+        main_uri,
+        "import \"lib.mp\" as lib\nlib.version".to_string(),
+    );
+
+    let (items, _) =
+        MpDiagnostics::new().analyze_with_uri_and_documents(module_source, Some(&uri), &docs);
+    let unused: Vec<_> = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP016".to_string())))
+        .collect();
+    // All top-level lets of an imported module are potential exports, so
+    // MP016 unused warnings are suppressed while an importer document is open.
+    assert!(unused.is_empty(), "{items:?}");
+
+    // Without an open importer, both top-level lets are reported unused.
+    let (standalone, _) = MpDiagnostics::new().analyze_with_uri(module_source, Some(&uri));
+    let unused = standalone
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP016".to_string())))
+        .count();
+    assert_eq!(unused, 2, "{standalone:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

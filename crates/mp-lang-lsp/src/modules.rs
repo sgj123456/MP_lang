@@ -161,7 +161,8 @@ fn collect_member_accesses(
     }
 }
 
-fn collect_import_bindings(ast: &[Stmt]) -> Vec<(String, String)> {
+/// Collect `(path, alias)` bindings for all `import` statements in `ast`.
+pub fn collect_import_bindings(ast: &[Stmt]) -> Vec<(String, String)> {
     fn in_expr(expr: &Expr, out: &mut Vec<(String, String)>) {
         if let ExprKind::Block(stmts) = &expr.kind {
             for stmt in stmts {
