@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -196,6 +196,7 @@ fn load_module(path: &str, ctx: &mut EvalContext) -> Result<Value, InterpreterEr
     }
     // Register a shared placeholder before evaluation so cyclic imports see
     // the same module object, then populate it once evaluation completes.
+    let preexisting: HashSet<PathBuf> = ctx.module_cache.keys().cloned().collect();
     let module_object = Rc::new(RefCell::new(ObjectData::new()));
     let placeholder = Value::Object(module_object.clone());
     ctx.module_cache
@@ -207,7 +208,10 @@ fn load_module(path: &str, ctx: &mut EvalContext) -> Result<Value, InterpreterEr
             Ok(placeholder)
         }
         Err(error) => {
-            ctx.module_cache.remove(&canonical);
+            // Roll back this load and any modules it loaded transitively so a
+            // failed module never leaves cached dependents pointing at a
+            // placeholder that will not be populated.
+            ctx.module_cache.retain(|key, _| preexisting.contains(key));
             Err(error)
         }
     }
@@ -1100,4 +1104,50 @@ fn eval_number_op(op: &TokenKind, l: Number, r: Number) -> Result<Value, Interpr
         ));
     }
     Ok(Value::Number(Number::Float(float_result)))
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::*;
+
+    #[test]
+    fn failed_module_load_rolls_back_dependencies_including_cycles() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "mp-lang-module-rollback-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("a.mp"),
+            "import \"b.mp\" as b\nlet name = \"a\"\nmissing_symbol\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("b.mp"),
+            "import \"a.mp\" as a\nlet name = \"b\"\nfn a_name() { return a.name }\n",
+        )
+        .unwrap();
+
+        let mut ctx = EvalContext {
+            module_base_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let error = load_module("a.mp", &mut ctx).unwrap_err();
+        assert!(error.to_string().contains("Error in module"), "{error}");
+        assert!(
+            ctx.module_cache.is_empty(),
+            "failed load left modules cached: {:?}",
+            ctx.module_cache.keys().collect::<Vec<_>>()
+        );
+
+        // Importing b directly must retry and fail because a still fails,
+        // rather than returning a cached b that points at an empty placeholder.
+        let error = load_module("b.mp", &mut ctx).unwrap_err();
+        assert!(error.to_string().contains("Error in module"), "{error}");
+        assert!(ctx.module_cache.is_empty());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
