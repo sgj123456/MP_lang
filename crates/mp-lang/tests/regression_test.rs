@@ -274,3 +274,14 @@ fn struct_constructors_are_first_class_values() {
     );
     assert!(eval_source("struct S { x }; let c = S; c()").is_err());
 }
+
+#[test]
+fn recursive_struct_defaults_report_error_instead_of_overflowing() {
+    let error = eval_source("struct S { x = S() }; S()").unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Maximum struct construction depth"),
+        "{error}"
+    );
+}

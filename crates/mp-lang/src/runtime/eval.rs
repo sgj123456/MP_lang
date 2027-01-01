@@ -20,10 +20,12 @@ pub struct EvalContext {
     pub call_depth: usize,
     pub loop_depth: usize,
     pub function_depth: usize,
+    pub struct_depth: usize,
 }
 
 impl EvalContext {
     pub const MAX_CALL_DEPTH: usize = 128;
+    pub const MAX_STRUCT_DEPTH: usize = 128;
 }
 
 pub fn eval(ast: Vec<Stmt>) -> Result<Value, InterpreterError> {
@@ -534,6 +536,23 @@ fn type_name(value: &Value) -> &'static str {
 }
 
 pub(crate) fn construct_struct(
+    struct_def: &StructDef,
+    args: Vec<Value>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    if ctx.struct_depth >= EvalContext::MAX_STRUCT_DEPTH {
+        return Err(InterpreterError::InvalidOperation(format!(
+            "Maximum struct construction depth exceeded while constructing '{}'",
+            struct_def.name
+        )));
+    }
+    ctx.struct_depth += 1;
+    let result = construct_struct_inner(struct_def, args, ctx);
+    ctx.struct_depth -= 1;
+    result
+}
+
+fn construct_struct_inner(
     struct_def: &StructDef,
     args: Vec<Value>,
     ctx: &mut EvalContext,
