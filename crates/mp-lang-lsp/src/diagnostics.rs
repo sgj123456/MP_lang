@@ -82,8 +82,14 @@ impl MpDiagnostics {
         Self
     }
 
-    pub async fn publish(&self, client: &Client, uri: &str, content: &str) {
-        let (diagnostics, _) = self.analyze_with_uri(content, Some(uri));
+    pub async fn publish(
+        &self,
+        client: &Client,
+        uri: &str,
+        content: &str,
+        documents: &HashMap<String, String>,
+    ) {
+        let (diagnostics, _) = self.analyze_with_uri_and_documents(content, Some(uri), documents);
         if let Ok(uri) = Uri::from_str(uri) {
             client.publish_diagnostics(uri, diagnostics, None).await;
         }
@@ -98,7 +104,19 @@ impl MpDiagnostics {
         content: &str,
         uri: Option<&str>,
     ) -> (Vec<Diagnostic>, Vec<VariableType>) {
-        let (diagnostics, variable_types, _) = self.analyze_with_ast_and_uri(content, uri);
+        self.analyze_with_uri_and_documents(content, uri, &HashMap::new())
+    }
+
+    /// Analyze `content`, resolving imports against `uri` and prefer open
+    /// document contents in `documents` over on-disk module files.
+    pub fn analyze_with_uri_and_documents(
+        &self,
+        content: &str,
+        uri: Option<&str>,
+        documents: &HashMap<String, String>,
+    ) -> (Vec<Diagnostic>, Vec<VariableType>) {
+        let (diagnostics, variable_types, _) =
+            self.analyze_with_ast_and_uri(content, uri, documents);
         (diagnostics, variable_types)
     }
 
@@ -106,13 +124,14 @@ impl MpDiagnostics {
         &self,
         content: &str,
     ) -> (Vec<Diagnostic>, Vec<VariableType>, Vec<Stmt>) {
-        self.analyze_with_ast_and_uri(content, None)
+        self.analyze_with_ast_and_uri(content, None, &HashMap::new())
     }
 
     fn analyze_with_ast_and_uri(
         &self,
         content: &str,
         uri: Option<&str>,
+        documents: &HashMap<String, String>,
     ) -> (Vec<Diagnostic>, Vec<VariableType>, Vec<Stmt>) {
         let mut diagnostics = Vec::new();
 
@@ -143,14 +162,19 @@ impl MpDiagnostics {
         let (static_diagnostics, variable_types) = analyzer.analyze(&document.ast);
         diagnostics.extend(static_diagnostics);
         if let Some(uri) = uri {
-            collect_import_path_diagnostics(&document.ast, uri, &mut diagnostics);
+            collect_import_path_diagnostics(&document.ast, uri, documents, &mut diagnostics);
         }
 
         (diagnostics, variable_types, document.ast.clone())
     }
 }
 
-fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Vec<Diagnostic>) {
+fn collect_import_path_diagnostics(
+    ast: &[Stmt],
+    uri: &str,
+    documents: &HashMap<String, String>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     fn collect_imports(ast: &[Stmt], imports: &mut Vec<(String, String, Span)>) {
         fn in_expr(expr: &Expr, imports: &mut Vec<(String, String, Span)>) {
             if let ExprKind::Block(stmts) = &expr.kind {
@@ -214,9 +238,11 @@ fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Ve
     let mut module_exports_by_alias: HashMap<String, Option<HashSet<String>>> = HashMap::new();
     for (alias, path, path_span) in &imports {
         let exports = resolve_import_path(path, uri).map(|resolved| {
-            std::fs::read_to_string(resolved)
-                .ok()
-                .and_then(|source| module_exports(&source))
+            let module_uri = Uri::from_file_path(&resolved).map(|uri| uri.to_string());
+            let source = module_uri
+                .and_then(|uri| documents.get(&uri).cloned())
+                .or_else(|| std::fs::read_to_string(&resolved).ok());
+            source.and_then(|source| module_exports(&source))
         });
         if exports.is_none() {
             diagnostics.push(Diagnostic {

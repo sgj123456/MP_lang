@@ -1349,3 +1349,27 @@ fn module_diagnostics_inside_blocks_are_not_duplicated() {
     assert_eq!(mp018, 1, "{items:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn diagnostics_prefer_open_module_document_over_disk() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_diag_dirty_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "fn stale() { return 1 }\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(module_uri, "fn fresh() { return 2 }\n".to_string());
+    let content = "import \"lib.mp\" as lib\nlib.stale";
+    let (items, _) =
+        MpDiagnostics::new().analyze_with_uri_and_documents(content, Some(&uri), &docs);
+    let missing: Vec<_> = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .collect();
+    assert_eq!(missing.len(), 1, "{items:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

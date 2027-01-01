@@ -111,7 +111,10 @@ impl LanguageServer for MpLanguageServer {
             docs.insert(uri.clone(), content.clone());
         }
 
-        self.diagnostics.publish(&self.client, &uri, &content).await;
+        let documents = self.documents.read().await.clone();
+        self.diagnostics
+            .publish(&self.client, &uri, &content, &documents)
+            .await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -127,7 +130,10 @@ impl LanguageServer for MpLanguageServer {
             content
         };
 
-        self.diagnostics.publish(&self.client, &uri, &content).await;
+        let documents = self.documents.read().await.clone();
+        self.diagnostics
+            .publish(&self.client, &uri, &content, &documents)
+            .await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
