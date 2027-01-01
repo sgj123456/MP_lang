@@ -124,4 +124,4 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 4. `completion` 的变量收集与关键字列表；
 5. `definition`/`symbols`/`hover` 的 AST/token 遍历；
 6. `shared::BUILTINS` 与核心 `BuiltinFunction::ALL` 的参数/返回类型/文档；
-7. `crates/mp-lang-lsp/tests/` 下回归测试。
+7. `crates/mp-lang-lsp/tests/` 下回归测试；JSON-RPC 端到端集成测试位于 `lsp_integration.rs`（通过 `LspService` 驱动 initialize、文档打开与各请求）。

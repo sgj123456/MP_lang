@@ -62,7 +62,7 @@ CI 配置位于 `.github/workflows/ci.yml`，会在 push / pull request 时执�
 - 不要直接在各模块调用 `tokenize_with_errors`/`parse_with_errors`，统一用 `shared::parse_document`。
 - 任何位置判断都禁止按字节或 Unicode 字符数当 UTF-16 列。
 - `server.rs` 的 URI 解析使用 `Uri::from_str`，避免 `expect` 导致 panic。
-- LSP 测试放 `crates/mp-lang-lsp/tests/lsp_regression.rs`；核心纯语言回归放 `crates/mp-lang/tests/regression_test.rs`；格式化回归放 `crates/mp-lang-formatter/tests/formatter_regression.rs`。
+- LSP 功能回归放 `crates/mp-lang-lsp/tests/lsp_regression.rs`，JSON-RPC 集成测试放 `crates/mp-lang-lsp/tests/lsp_integration.rs`；核心纯语言回归放 `crates/mp-lang/tests/regression_test.rs`；格式化回归放 `crates/mp-lang-formatter/tests/formatter_regression.rs`。
 
 ## 5. 样式与健壮性
 

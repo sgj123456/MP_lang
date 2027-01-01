@@ -1,0 +1,327 @@
+use futures::StreamExt;
+use mp_lang_lsp::MpLanguageServer;
+use serde_json::{Value, json};
+use tower::{Service, ServiceExt};
+use tower_lsp_server::LspService;
+use tower_lsp_server::jsonrpc::Request;
+use tower_lsp_server::ls_types::InitializedParams;
+
+type Lsp = LspService<MpLanguageServer>;
+
+fn service_with_drained_client() -> Lsp {
+    let (service, socket) = LspService::new(MpLanguageServer::new);
+    let (mut requests, _responses) = socket.split();
+    tokio::spawn(async move { while requests.next().await.is_some() {} });
+    service
+}
+
+async fn request(service: &mut Lsp, method: &str, params: Value, id: i64) -> Value {
+    let request = Request::build(method.to_string())
+        .params(params)
+        .id(id)
+        .finish();
+    let response = service
+        .ready()
+        .await
+        .unwrap()
+        .call(request)
+        .await
+        .unwrap()
+        .expect("request should produce a response");
+    let (_, result) = response.into_parts();
+    result.unwrap_or_else(|error| panic!("{method} failed: {error:?}"))
+}
+
+async fn notify(service: &mut Lsp, method: &str, params: Value) {
+    let request = Request::build(method.to_string()).params(params).finish();
+    let response = service.ready().await.unwrap().call(request).await.unwrap();
+    assert!(
+        response.is_none(),
+        "{method} notification should not respond"
+    );
+}
+
+async fn open_document(service: &mut Lsp, uri: &str, text: &str) {
+    notify(
+        service,
+        "textDocument/didOpen",
+        json!({
+            "textDocument": {
+                "uri": uri,
+                "languageId": "mp",
+                "version": 1,
+                "text": text
+            }
+        }),
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn initialize_advertises_editor_capabilities() {
+    let mut service = service_with_drained_client();
+    let result = request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    let capabilities = &result["capabilities"];
+    assert!(capabilities["hoverProvider"].as_bool().unwrap_or(false));
+    assert!(capabilities["completionProvider"].is_object());
+    assert!(capabilities["signatureHelpProvider"].is_object());
+    assert!(
+        capabilities["definitionProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
+        capabilities["referencesProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
+        capabilities["documentSymbolProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
+        capabilities["workspaceSymbolProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
+        capabilities["documentFormattingProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(capabilities["inlayHintProvider"].as_bool().unwrap_or(false));
+    assert!(
+        capabilities["codeActionProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+    assert!(
+        capabilities["renameProvider"]["prepareProvider"]
+            .as_bool()
+            .unwrap_or(false)
+    );
+
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+    request(&mut service, "shutdown", json!(null), 2).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn server_handles_document_features_over_jsonrpc() {
+    let mut service = service_with_drained_client();
+    request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+
+    let uri = "file:///integration.mp";
+    let source = "fn add(a, b) {\n  return a + b\n}\nstruct Point { x, y }\nlet total = 1\nlet unused = 2\nlet p = Point(1, 2)\nprint(add(total, p.x))\n";
+    open_document(&mut service, uri, source).await;
+
+    let hover = request(
+        &mut service,
+        "textDocument/hover",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 0, "character": 4}
+        }),
+        2,
+    )
+    .await;
+    let hover_text = hover["contents"]
+        .as_str()
+        .or_else(|| hover["contents"]["value"].as_str())
+        .unwrap_or("");
+    assert!(hover_text.contains("add"), "hover: {hover}");
+
+    let definition = request(
+        &mut service,
+        "textDocument/definition",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 7, "character": 6}
+        }),
+        3,
+    )
+    .await;
+    assert_eq!(
+        definition["range"]["start"]["line"], 0,
+        "definition: {definition}"
+    );
+
+    let signature = request(
+        &mut service,
+        "textDocument/signatureHelp",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 7, "character": 16}
+        }),
+        4,
+    )
+    .await;
+    assert!(signature["signatures"].is_array(), "signature: {signature}");
+    assert_eq!(signature["activeParameter"], 1, "signature: {signature}");
+
+    let completion = request(
+        &mut service,
+        "textDocument/completion",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 7, "character": 19},
+            "context": {"triggerKind": 1}
+        }),
+        5,
+    )
+    .await;
+    let items = completion["items"]
+        .as_array()
+        .or_else(|| completion.as_array())
+        .map_or(&[][..], Vec::as_slice);
+    let labels: Vec<&str> = items
+        .iter()
+        .filter_map(|item| item["label"].as_str())
+        .collect();
+    assert!(labels.contains(&"x"), "field completion: {completion}");
+    assert!(
+        !labels.contains(&"add"),
+        "field completion should be filtered: {completion}"
+    );
+
+    let prepare = request(
+        &mut service,
+        "textDocument/prepareRename",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 5, "character": 5}
+        }),
+        6,
+    )
+    .await;
+    assert_eq!(prepare["start"]["line"], 5, "prepareRename: {prepare}");
+
+    let empty = Vec::new();
+    let rename = request(
+        &mut service,
+        "textDocument/rename",
+        json!({
+            "textDocument": {"uri": uri},
+            "position": {"line": 5, "character": 5},
+            "newName": "unusedValue"
+        }),
+        7,
+    )
+    .await;
+    let edits = rename["changes"][uri].as_array().unwrap_or(&empty);
+    assert_eq!(edits.len(), 1, "rename edits: {rename}");
+    assert!(edits[0]["newText"].as_str() == Some("unusedValue"));
+
+    let actions = request(
+        &mut service,
+        "textDocument/codeAction",
+        json!({
+            "textDocument": {"uri": uri},
+            "range": {
+                "start": {"line": 5, "character": 0},
+                "end": {"line": 5, "character": 20}
+            },
+            "context": {"diagnostics": []}
+        }),
+        8,
+    )
+    .await;
+    let actions = actions.as_array().unwrap();
+    assert!(
+        actions.iter().any(|action| action["title"]
+            .as_str()
+            .is_some_and(|t| t.contains("unused"))),
+        "code actions: {actions:?}"
+    );
+
+    let symbols = request(
+        &mut service,
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": uri}}),
+        9,
+    )
+    .await;
+    let names: Vec<&str> = symbols
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|symbol| symbol["name"].as_str())
+        .collect();
+    assert!(names.contains(&"add") && names.contains(&"Point"));
+
+    let hints = request(
+        &mut service,
+        "textDocument/inlayHint",
+        json!({
+            "textDocument": {"uri": uri},
+            "range": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": 8, "character": 0}
+            }
+        }),
+        10,
+    )
+    .await;
+    assert!(hints.is_array(), "inlay hints: {hints}");
+
+    let formatted = request(
+        &mut service,
+        "textDocument/formatting",
+        json!({
+            "textDocument": {"uri": uri},
+            "options": {"tabSize": 2, "insertSpaces": true}
+        }),
+        11,
+    )
+    .await;
+    let edits = formatted.as_array().unwrap();
+    assert!(!edits.is_empty(), "formatting: {formatted}");
+    assert!(edits[0]["newText"].as_str().unwrap().ends_with('\n'));
+
+    request(&mut service, "shutdown", json!(null), 12).await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn workspace_symbol_search_uses_open_documents() {
+    let mut service = service_with_drained_client();
+    request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+    open_document(
+        &mut service,
+        "file:///a.mp",
+        "fn alpha() {\n  return 1\n}\n",
+    )
+    .await;
+    open_document(&mut service, "file:///b.mp", "struct Beta {\n  value\n}\n").await;
+
+    let symbols = request(
+        &mut service,
+        "workspace/symbol",
+        json!({"query": "beta"}),
+        2,
+    )
+    .await;
+    let names: Vec<&str> = symbols
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|symbol| symbol["name"].as_str())
+        .collect();
+    assert_eq!(names, vec!["Beta"]);
+
+    let close = Request::build("textDocument/didClose".to_string())
+        .params(json!({"textDocument": {"uri": "file:///a.mp"}}))
+        .finish();
+    service.ready().await.unwrap().call(close).await.unwrap();
+
+    let symbols = request(
+        &mut service,
+        "workspace/symbol",
+        json!({"query": "alpha"}),
+        3,
+    )
+    .await;
+    assert!(symbols.as_array().unwrap().is_empty());
+    request(&mut service, "shutdown", json!(null), 4).await;
+}
