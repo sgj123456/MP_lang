@@ -282,13 +282,16 @@ cargo build -p mp-lang-formatter -p mp-lang-lsp -p mp-cli
 
 MP includes full LSP implementation with:
 
-- **Autocompletion**: Intelligent code suggestions
-- **Hover**: Display type information on hover
-- **Go to Definition**: Navigate to symbol definitions
-- **Find References**: Locate all usages of a symbol
-- **Diagnostics**: Real-time error reporting
+- **Autocompletion**: Intelligent code suggestions, including object/struct field completion and argument hints
+- **Hover**: Display type information and builtin documentation on hover
+- **Go to Definition / Find References**: Navigate definitions and usages locally or across open documents
+- **Rename**: Scope-aware symbol rename with cross-document workspace support
+- **Signature Help**: Parameter hints for functions, struct constructors and builtins
+- **Code Actions**: Quick fixes such as prefixing unused variables with `_`
+- **Diagnostics**: Real-time static analysis (MP001–MP016), including unreachable code and unused variables
 - **Inlay Hints**: Show variable types inline
-- **Workspace Symbols**: Search across files
+- **Workspace Symbols**: Search across open files
 - **Code Formatting**: Automatic code styling
+- **Incremental Sync**: Efficient range-based document updates
 
 Install the VS Code extension from `vscode-extension/` for the best development experience.
