@@ -1811,3 +1811,33 @@ fn module_definition_and_signature_prefer_open_documents() {
     assert_eq!(help.active_parameter, Some(0));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_rename_includes_string_index_accesses() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_rename_index_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlet a = lib.value\nlet b = lib[\"value\"]\n";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), content.to_string());
+    let edit = MpRename::new()
+        .rename_workspace(content, Position::new(1, 12), "renamed", &main_uri, &docs)
+        .expect("module rename");
+    let changes = edit.changes.unwrap();
+    let edits = &changes[&main_uri.parse().unwrap()];
+    assert_eq!(edits.len(), 2, "{edits:?}");
+    assert_eq!(edits[0].new_text, "renamed");
+    assert_eq!(edits[1].new_text, "renamed");
+    assert_eq!(edits[1].range.start, Position::new(2, 13));
+    assert_eq!(edits[1].range.end, Position::new(2, 18));
+
+    let from_index = MpRename::new()
+        .rename_workspace(content, Position::new(2, 14), "renamed", &main_uri, &docs)
+        .expect("module rename from string index");
+    let changes = from_index.changes.unwrap();
+    let edits = &changes[&main_uri.parse().unwrap()];
+    assert_eq!(edits.len(), 2, "{edits:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

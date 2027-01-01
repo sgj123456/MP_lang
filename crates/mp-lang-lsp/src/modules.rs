@@ -43,24 +43,46 @@ pub fn module_member_at(tokens: &[Token], line: usize, col: usize) -> Option<(St
         {
             continue;
         }
-        let TokenKind::Identifier(member) = &token.kind else {
-            continue;
-        };
         let mut previous = tokens[..index].iter().rev().filter(|token| {
             !matches!(
                 token.kind,
                 TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
             )
         });
-        let dot = previous.next()?;
-        if !matches!(dot.kind, TokenKind::Dot | TokenKind::Colon) {
-            continue;
+        match &token.kind {
+            TokenKind::Identifier(member) => {
+                let dot = previous.next()?;
+                if !matches!(dot.kind, TokenKind::Dot | TokenKind::Colon) {
+                    continue;
+                }
+                let receiver = previous.next()?;
+                let TokenKind::Identifier(alias) = &receiver.kind else {
+                    continue;
+                };
+                return Some((alias.clone(), member.clone()));
+            }
+            TokenKind::String(member) => {
+                let bracket = previous.next()?;
+                if !matches!(bracket.kind, TokenKind::LeftBracket) {
+                    continue;
+                }
+                let receiver = previous.next()?;
+                let TokenKind::Identifier(alias) = &receiver.kind else {
+                    continue;
+                };
+                let next = tokens[index + 1..].iter().find(|token| {
+                    !matches!(
+                        token.kind,
+                        TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+                    )
+                });
+                if !next.is_some_and(|token| matches!(token.kind, TokenKind::RightBracket)) {
+                    continue;
+                }
+                return Some((alias.clone(), member.clone()));
+            }
+            _ => continue,
         }
-        let receiver = previous.next()?;
-        let TokenKind::Identifier(alias) = &receiver.kind else {
-            continue;
-        };
-        return Some((alias.clone(), member.clone()));
     }
     None
 }
@@ -248,6 +270,21 @@ fn collect_member_accesses(
             && !alias_shadowed(alias, scopes)
         {
             push(doc_uri, expr.span);
+        } else if let ExprKind::Index { object, index } = &expr.kind
+            && let ExprKind::Variable(alias) = &object.kind
+            && aliases.contains(alias)
+            && !alias_shadowed(alias, scopes)
+            && let ExprKind::String(property) = &index.kind
+            && property == member
+        {
+            let span = index.start_span();
+            push(
+                doc_uri,
+                Span {
+                    line: span.line,
+                    column: span.column + 1,
+                },
+            );
         }
         for child in expr.children() {
             walk_expr(child, aliases, member, scopes, doc_uri, push);
