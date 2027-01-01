@@ -142,6 +142,21 @@ fn type_inference_tracks_string_variables_and_shadowed_builtins() {
 }
 
 #[test]
+fn inlay_hints_treat_named_functions_as_shadowing_bindings() {
+    let content = "let len = \"s\"\nfn outer() {\n    fn len() { let x = len }\n    x\n}\n";
+    let hints = MpInlayHints::new().provide(content);
+    let x_hint = hints
+        .iter()
+        .find(|hint| hint.position.line == 2 && hint.position.character == 20)
+        .expect("x inlay hint");
+    assert!(
+        matches!(&x_hint.label, InlayHintLabel::String(label) if label == ": function"),
+        "{:?}",
+        x_hint.label
+    );
+}
+
+#[test]
 fn unicode_inlay_hint_positions_use_utf16_columns() {
     let hints = MpInlayHints::new().provide("let 名字 = 1");
     assert_eq!(hints.len(), 1);

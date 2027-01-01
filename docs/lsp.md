@@ -103,7 +103,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### inlay_hint
 
-- 维护作用域栈 `Vec<HashMap<String, String>>`，逐个语句处理：先推断并输出 `: type`，再写入当前作用域；块/if/while/函数/Lambda 正确 push/pop，避免同名遮蔽串类型；`+` 在任一侧推断为 `string` 时推断为 `string`，被局部变量遮蔽的 builtin 调用不再套用 builtin 返回类型。
+- 维护作用域栈 `Vec<HashMap<String, String>>`，逐个语句处理：先推断并输出 `: type`，再写入当前作用域；块/if/while/函数/Lambda 正确 push/pop，避免同名遮蔽串类型；函数声明名在分析函数体前写入当前作用域，使函数递归引用及同名遮蔽内置函数按普通函数处理；`+` 在任一侧推断为 `string` 时推断为 `string`，被局部变量遮蔽的 builtin 调用不再套用 builtin 返回类型。
 - 函数签名输出 `(_ , ...)` 或带返回类型 `(...) -> type`。
 - 位置由 `end_of_name_position`（UTF-16）计算。
 

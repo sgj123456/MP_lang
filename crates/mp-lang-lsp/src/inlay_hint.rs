@@ -95,6 +95,9 @@ impl MpInlayHints {
                 body,
             } => {
                 let param_types: Vec<String> = params.iter().map(|_| "_".to_string()).collect();
+                if let Some(scope) = scopes.last_mut() {
+                    scope.insert(name.clone(), "function".to_string());
+                }
                 Self::push_scope(scopes);
                 for param in params {
                     if let Some(scope) = scopes.last_mut() {
@@ -119,9 +122,6 @@ impl MpInlayHints {
                     padding_right: Some(false),
                     data: None,
                 });
-                if let Some(scope) = scopes.last_mut() {
-                    scope.insert(name.clone(), "function".to_string());
-                }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) => {
                 self.extract_hints_from_expr(expr, hints, scopes);
