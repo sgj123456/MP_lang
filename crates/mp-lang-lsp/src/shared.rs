@@ -539,19 +539,32 @@ pub fn defined_before(span: Span, position: Position) -> bool {
 /// `position` (excluding `import` aliases and module alias bindings).
 pub fn visible_local_bindings(stmts: &[Stmt], position: Position) -> HashSet<String> {
     let mut names = HashSet::new();
-    collect_visible_in_stmts(stmts, position, &mut names);
+    collect_visible_in_stmts(stmts, position, &mut names, None);
     names
 }
 
-fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut HashSet<String>) {
-    for stmt in stmts {
+/// Whether `position` lies strictly before the token at `span`.
+fn position_before_span(position: Position, span: Span) -> bool {
+    let cursor = (position.line as usize + 1, position.character as usize + 1);
+    cursor < (span.line, span.column)
+}
+
+fn collect_visible_in_stmts(
+    stmts: &[Stmt],
+    position: Position,
+    names: &mut HashSet<String>,
+    scope_end: Option<Span>,
+) {
+    for (index, stmt) in stmts.iter().enumerate() {
+        let stmt_end = stmts.get(index + 1).map(|next| next.span).or(scope_end);
+        let within_stmt = stmt_end.is_none_or(|end| position_before_span(position, end));
         match &stmt.kind {
             StmtKind::Let {
                 name,
                 name_span,
                 value,
             } => {
-                collect_visible_in_expr(value, position, names);
+                collect_visible_in_expr(value, position, names, stmt_end);
                 if defined_before(*name_span, position) {
                     names.insert(name.clone());
                 }
@@ -562,10 +575,12 @@ fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut Hash
                 params,
                 body,
             } => {
-                if defined_before(*name_span, position) && !defined_before(body.span, position) {
+                if defined_before(*name_span, position) {
                     names.insert(name.clone());
-                    names.extend(params.iter().cloned());
-                    collect_visible_in_expr(body, position, names);
+                    if within_stmt {
+                        names.extend(params.iter().cloned());
+                        collect_visible_in_expr(body, position, names, stmt_end);
+                    }
                 }
             }
             StmtKind::Struct {
@@ -576,7 +591,7 @@ fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut Hash
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                collect_visible_in_expr(expr, position, names);
+                collect_visible_in_expr(expr, position, names, stmt_end);
             }
             StmtKind::Import { .. }
             | StmtKind::Break
@@ -586,22 +601,32 @@ fn collect_visible_in_stmts(stmts: &[Stmt], position: Position, names: &mut Hash
     }
 }
 
-fn collect_visible_in_expr(expr: &Expr, position: Position, names: &mut HashSet<String>) {
+fn collect_visible_in_expr(
+    expr: &Expr,
+    position: Position,
+    names: &mut HashSet<String>,
+    end: Option<Span>,
+) {
     match &expr.kind {
         ExprKind::Block(stmts) => {
             if !defined_before(expr.span, position) {
-                collect_visible_in_stmts(stmts, position, names);
+                // A block's span points at its closing brace.
+                collect_visible_in_stmts(stmts, position, names, Some(expr.span));
             }
         }
         ExprKind::Lambda { params, body } => {
-            if defined_before(expr.span, position) && !defined_before(body.span, position) {
+            if defined_before(expr.span, position)
+                && end.is_none_or(|end| position_before_span(position, end))
+            {
                 names.extend(params.iter().cloned());
-                collect_visible_in_expr(body, position, names);
+                collect_visible_in_expr(body, position, names, end);
             }
         }
         _ => {
-            for child in expr.children() {
-                collect_visible_in_expr(child, position, names);
+            let children = expr.children();
+            for (index, child) in children.iter().enumerate() {
+                let child_end = children.get(index + 1).map(|next| next.span).or(end);
+                collect_visible_in_expr(child, position, names, child_end);
             }
         }
     }

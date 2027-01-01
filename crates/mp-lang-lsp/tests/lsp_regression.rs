@@ -2016,6 +2016,31 @@ fn hover_ignores_module_origin_for_shadowed_aliases() {
 }
 
 #[test]
+fn hover_ignores_module_origin_for_expression_body_param_shadowing() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_hover_expr_shadow_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nfn f(lib) lib.value\nlet g = fn(lib) lib.value\nlet x = lib.value\n";
+
+    for position in [Position::new(1, 14), Position::new(2, 20)] {
+        let hover = MpHover::new()
+            .hover_with_uri(content, position, Some(&uri))
+            .unwrap();
+        let text = format!("{:?}", hover.contents);
+        assert!(!text.contains("Module export from"), "{position:?}: {text}");
+    }
+
+    let hover = MpHover::new()
+        .hover_with_uri(content, Position::new(3, 12), Some(&uri))
+        .unwrap();
+    let text = format!("{:?}", hover.contents);
+    assert!(text.contains("Module export from"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn module_member_definition_ignores_shadowed_alias() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_def_shadow_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
