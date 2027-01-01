@@ -1182,6 +1182,18 @@ fn goto_definition_resolves_module_member_access() {
         (location.range.start.line, location.range.start.character),
         (1, 3)
     );
+
+    let indexed_content = "import \"lib.mp\" as lib\nlib[\"greet\"]";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(indexed)) =
+        definition.goto_definition(indexed_content, Position::new(1, 6), &uri)
+    else {
+        panic!("expected string-index module member definition");
+    };
+    assert_eq!(indexed.uri, module_uri);
+    assert_eq!(
+        (indexed.range.start.line, indexed.range.start.character),
+        (1, 3)
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
