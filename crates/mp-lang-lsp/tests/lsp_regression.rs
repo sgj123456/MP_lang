@@ -737,6 +737,59 @@ fn code_action_prefixes_unused_variable_with_underscore() {
 }
 
 #[test]
+fn code_action_removes_trailing_unreachable_block_statements() {
+    let diagnostics = MpDiagnostics::new();
+    let code_actions = MpCodeActions::new();
+    let source = "fn f() {\n    return 1\n    let dead = 2\n    print(dead)\n}\nprint(f())\n";
+    let (items, _) = diagnostics.analyze(source);
+    let actions = code_actions.code_actions(source, "file:///test.mp", &items);
+    let action = actions
+        .iter()
+        .find(|action| action.title == "Remove unreachable code")
+        .unwrap_or_else(|| panic!("missing unreachable action: {actions:?}"));
+    assert_eq!(
+        action.kind,
+        Some(tower_lsp_server::ls_types::CodeActionKind::QUICKFIX)
+    );
+    let edits: Vec<_> = action
+        .edit
+        .as_ref()
+        .unwrap()
+        .changes
+        .as_ref()
+        .unwrap()
+        .values()
+        .flatten()
+        .collect();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0].new_text, "");
+    assert_eq!(
+        edits[0].range.start,
+        Position {
+            line: 2,
+            character: 0
+        }
+    );
+    assert_eq!(
+        edits[0].range.end,
+        Position {
+            line: 4,
+            character: 0
+        }
+    );
+
+    let inline = "fn f() {\n    return 1; print(2)\n}\n";
+    let (items, _) = diagnostics.analyze(inline);
+    let actions = code_actions.code_actions(inline, "file:///test.mp", &items);
+    assert!(
+        actions
+            .iter()
+            .all(|action| action.title != "Remove unreachable code"),
+        "{actions:?}"
+    );
+}
+
+#[test]
 fn diagnostics_allow_deferred_closure_references_to_later_top_level_lets() {
     for source in [
         "fn f() { return x }; let x = 1; f()",

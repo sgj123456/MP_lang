@@ -294,7 +294,7 @@ MP includes full LSP implementation with:
 - **Go to Definition / Find References**: Navigate definitions and usages locally or across open documents
 - **Rename**: Scope-aware symbol rename with cross-document workspace support
 - **Signature Help**: Parameter hints for functions, struct constructors and builtins
-- **Code Actions**: Quick fixes such as prefixing unused variables with `_`
+- **Code Actions**: Quick fixes for unused variables (`_` prefix) and unreachable block statements
 - **Diagnostics**: Real-time static analysis (MP001–MP016), including unreachable code and unused variables
 - **Inlay Hints**: Show variable types inline
 - **Workspace Symbols**: Search across open files

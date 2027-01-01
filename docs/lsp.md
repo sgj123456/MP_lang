@@ -100,6 +100,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### code_actions
 
 - `MP016` 未使用 `let` 变量（名称不以 `_` 开头）提供 `QUICKFIX`：使用作用域感知 `rename` 将变量及引用统一改为 `_<name>`，并作为 preferred action。
+- `MP015` 不可达代码提供 `QUICKFIX`：当首个不可达语句位于新行且其后所有语句均在同一声明块尾部时，删除该行到块右花括号之前的不可达语句；与可达代码同处一行或顶层语句不提供修复。
 - `server` 声明 `code_action_provider`，按请求 range 重叠行筛选诊断后返回 `CodeAction`。
 
 ### rename
