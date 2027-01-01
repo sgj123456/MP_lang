@@ -2166,5 +2166,9 @@ fn completion_suggests_module_exports_inside_string_index() {
     assert_eq!(edit.range.start, Position::new(1, 13));
     assert_eq!(edit.range.end, Position::new(1, 15));
     assert_eq!(edit.new_text, "value");
+
+    let shadowed = "import \"lib.mp\" as lib\nfn f(lib) {\n    let a = lib[\"";
+    let items = completer.complete_with_uri(shadowed, Position::new(2, 17), Some(&uri));
+    assert!(items.iter().all(|item| item.label != "value"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
