@@ -173,7 +173,8 @@ fn scan_stmt(stmt: &Stmt, regions: &mut Vec<UnreachableRegion>) {
         StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
             scan_expr(expr, regions);
         }
-        StmtKind::Return(None) | StmtKind::Break | StmtKind::Continue => {}
+        StmtKind::Import { .. } | StmtKind::Return(None) | StmtKind::Break | StmtKind::Continue => {
+        }
     }
 }
 

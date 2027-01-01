@@ -105,3 +105,16 @@ fn block_blank_lines_do_not_grow_between_format_runs() {
     let formatted = assert_formats_cleanly(source);
     assert!(!formatted.contains("{\n\n"), "{formatted}");
 }
+
+#[test]
+fn import_statements_keep_comments_and_escape_paths() {
+    let source = "// header\nimport   \"lib/\" as lib   // trailing\nimport \"a\\\"b.mp\" as ab\nlet x = lib.value\n";
+    let formatted = assert_formats_cleanly(source);
+    assert!(formatted.contains("// header\n"), "{formatted}");
+    assert!(formatted.contains("import \"lib/\" as lib"), "{formatted}");
+    assert!(formatted.contains("// trailing"), "{formatted}");
+    assert!(
+        formatted.contains("import \"a\\\"b.mp\" as ab"),
+        "{formatted}"
+    );
+}

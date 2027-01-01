@@ -255,3 +255,26 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod import_tests {
+    use mp_lang::{
+        lexer::tokenize_with_errors,
+        parser::{StmtKind, parse},
+    };
+
+    #[test]
+    fn parses_import_with_alias() {
+        let (tokens, errors) = tokenize_with_errors("import \"lib/math.mp\" as math");
+        assert!(errors.is_empty());
+        let ast = parse(tokens);
+        assert_eq!(ast.len(), 1);
+        match &ast[0].kind {
+            StmtKind::Import { path, alias, .. } => {
+                assert_eq!(path, "lib/math.mp");
+                assert_eq!(alias, "math");
+            }
+            other => panic!("expected import, got {other:?}"),
+        }
+    }
+}

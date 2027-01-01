@@ -33,6 +33,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `MpDiagnostics::analyze_with_ast(content)` 使用缓存解析，一次遍历收集声明、一次遍历检查使用，返回诊断、变量类型列表与 AST。
 - 声明预扫描 `decl_scopes` 用于重复定义与初始化表达式类型推断；检查阶段 `scopes` 用于变量使用与类型。
 - 函数/结构体绑定同样按作用域管理（`decl_callables`/`callables`）：顶层声明预先提升到根作用域，嵌套声明仅在所在块内、且在其定义语句之后可见；同作用域内与变量重名或重复参数会报告诊断，嵌套声明允许遮蔽外层函数/内置函数。
+- `import "path" as alias` 将 `alias` 声明为 `object` 类型变量：参与 `MP003` 重复定义、未定义检查与 `MP016` 未使用变量提示，不尝试解析磁盘模块内容。
 - 函数/Lambda 检查时推入参数作用域、递增 `function_depth`、重置 `loop_depth`，保证 `return/break/continue` 合法性一致。
 - 函数、Lambda 与结构体默认值等延迟求值闭包可通过 `deferred_depth` 引用文本顺序之后声明的顶层 `let`（与运行时闭包捕获环境一致）；普通顶层语句仍按顺序解析，后续 `let` 不提前可见。被延迟闭包引用的顶层变量不会误报 `MP016`。
 - 调用检查：
@@ -67,13 +68,13 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 - 关键字、builtin（来自 `shared::BUILTINS`）、变量/函数/结构体补全；支持调用参数上下文提示。
 - 光标位于行首/空白或 `.`/`:` 后时展示全部候选；当接收者是已知对象字面量/结构体构造器（含一层变量别名）绑定的变量时，`.`/`:` 后只补全其可点访问的字段名；否则按前缀过滤。
-- 收集变量时按源码位置过滤 `defined_before`，并递归 Block/If/While/Lambda。
+- 收集变量时按源码位置过滤 `defined_before`，并递归 Block/If/While/Lambda；`import ... as alias` 的别名以 `object` 类型纳入变量表。
 - 光标列先经 `utf16_column_to_char_index` 转换，兼容中文/emoji 源码。
 
 ### definition / references
 
 - `goto_definition_workspace` 先在当前文档解析，未命中时按同名在其它打开文档的声明符号中查找，供 `server` 的 `textDocument/definition` 使用。
-- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义。
+- 单次解析后通过 AST 的 `name_span` 收集定义位置，支持前向引用回退到最早的顶层定义；`import ... as alias` 的定义位于别名声明的 `alias_span`。
 - `references_workspace` 使用与 rename 相同的 AST 作用域索引：顶层绑定在打开文档间视为 workspace 全局符号，跨文档收集定义与未解析引用；局部遮蔽的引用不会被混入，范围使用 UTF-16 `name_range`。
 
 ### hover

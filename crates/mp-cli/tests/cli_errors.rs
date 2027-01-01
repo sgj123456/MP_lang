@@ -284,3 +284,30 @@ fn lint_reports_static_diagnostics_without_running() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("error: [MP002]"), "{stderr}");
 }
+
+#[test]
+fn cli_run_resolves_relative_imports_from_script_directory() {
+    let dir = std::env::temp_dir().join(format!("mp_cli_import_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("lib.mp"),
+        "fn greet(name) { return \"hi \" + name }\n",
+    )
+    .unwrap();
+    let script = dir.join("main.mp");
+    fs::write(
+        &script,
+        "import \"lib.mp\" as lib\nprint(lib.greet(\"mp\"))\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg(&script)
+        .output()
+        .unwrap();
+    let result = output.status.success();
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(result, "stderr: {stderr}");
+    assert_eq!(stdout.trim(), "hi mp");
+}

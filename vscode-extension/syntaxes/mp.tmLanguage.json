@@ -70,7 +70,7 @@
         },
         {
           "name": "keyword.declaration.mp",
-          "match": "\\b(let|fn|struct)\\b"
+          "match": "\\b(let|fn|struct|import|as)\\b"
         },
         {
           "name": "constant.language.boolean.mp",

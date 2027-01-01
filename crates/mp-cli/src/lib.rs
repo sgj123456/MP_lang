@@ -106,7 +106,11 @@ pub fn run_file_with_args(filename: &str, script_args: Vec<String>) -> Result<()
             .collect();
         return Err(messages.join("\n"));
     }
-    mp_lang::runtime::eval::eval_with_args(stmts, script_args)
+    let base_dir = std::path::Path::new(filename)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(std::path::Path::to_path_buf);
+    mp_lang::runtime::eval::eval_file_with_args(stmts, script_args, base_dir)
         .map(|_| ())
         .map_err(|e| format_runtime_error(&source, filename, &e))
 }

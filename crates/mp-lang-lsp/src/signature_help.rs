@@ -150,7 +150,10 @@ fn collect_signatures(stmts: &[Stmt], signatures: &mut HashMap<String, Vec<Strin
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
                 collect_expr_signatures(expr, signatures);
             }
-            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
         }
     }
 }

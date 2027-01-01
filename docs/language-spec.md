@@ -15,16 +15,17 @@
   - 行注释 `// ...`；
   - 块注释 `/* ... */`，支持嵌套；
   - 注释在 parser 中忽略，格式化器保留。
-- 关键字：`let`、`fn`、`if`、`else`、`while`、`return`、`break`、`continue`、`true`、`false`、`nil`、`struct`。
+- 关键字：`let`、`fn`、`if`、`else`、`while`、`return`、`break`、`continue`、`true`、`false`、`nil`、`struct`、`import`、`as`。
 - 位置：`Span.line`/`Span.column` 从 1 开始；列号按 UTF-16 code unit 计数（与 LSP 一致）。
 
 ## 2. 语法摘要
 
 ```text
 program      := statement*
-statement    := letStmt | fnStmt | structStmt | returnStmt | breakStmt
-              | continueStmt | exprStmt
+statement    := letStmt | fnStmt | structStmt | importStmt | returnStmt
+              | breakStmt | continueStmt | exprStmt
 letStmt      := "let" IDENT "=" expression
+importStmt   := "import" STRING "as" IDENT
 fnStmt       := "fn" IDENT "(" params? ")" expression
 structStmt   := "struct" IDENT "{" field ("," field)* "}"
 field        := IDENT ("=" expression)?
@@ -60,6 +61,7 @@ objectOrBlock:= "{}" | "{" STRING ":" expression ("," ...)* "}" | "{" statement*
 - `{}` 为空对象。对象字面量的键必须是字符串字面量；其他 `{ ... }` 解析为块表达式。
 - `.` 是规范的属性访问语法；`:` 作为兼容别名仍可解析，但格式化器只输出 `.`。
 - 顶层 `fn` / `struct` 支持在定义前调用/构造（运行时提升）。
+- `import "<path>" as <alias>` 导入模块并绑定为当前作用域的变量；模块语义见第 7 节。
 - 结构体构造器是一等可调用值（如 `let make = Point; make(1, 2)`），缺失的默认字段在定义作用域中延迟求值；默认值递归构造超过 128 层时报运行时错误。
 
 ## 3. 值与类型
@@ -117,7 +119,24 @@ let q = Person("Bob", 30);
 - 默认值表达式每次实例化重新求值，不共享可变默认值。
 - 字段赋值只能修改已存在字段；访问不存在的属性报运行时错误。
 
-## 7. 内置函数
+## 7. 模块与导入
+
+```mp
+// main.mp
+import "lib/math.mp" as math
+
+math.add(1, 2)
+```
+
+- 语法固定为 `import "<path>" as <alias>`；`alias` 在当前位置声明为变量（对象），遵循普通变量作用域与重复定义规则（静态诊断 `MP003`）。
+- 相对路径以当前文件所在目录解析（CLI 运行脚本时为脚本目录，模块内导入为该模块所在目录）；绝对路径直接使用，路径必须指向已存在的文件。
+- 模块在全新的根环境中执行，拥有独立的顶层 `fn`/`struct` 提升与全局状态，不继承导入方的局部变量。
+- 模块完成后，其顶层非内置绑定（变量、函数、结构体构造器）以插入有序对象的形式导出；导入方通过 `alias.name` 访问。顶层值在模块结束时快照，但对象、数组、函数闭包等仍共享引用。
+- 模块按规范化（canonical）路径缓存：重复导入同一路径返回同一个模块对象，模块只执行一次。
+- 支持循环导入：加载中的模块先获得共享的空占位对象，模块完成后原地填充导出字段；循环引用中延迟调用的函数可以看到填充后的字段。
+- 模块读取/词法/语法/运行时错误包装为运行时错误并包含模块路径；加载失败的模块不会留在缓存中。
+
+## 8. 内置函数
 
 `print(...values)`、`input()`、`len(x)`、`type(x)`、`str(x)`、`int(x)`、`float(x)`、`random([max])` / `random(min, max)`、`push(array, item)`、`pop(array)`、`time()`、`slice(value, start[, end])`、`split(string, separator)`、`join(array, separator)`、`keys(collection)`、`abs(x)`、`floor(x)`、`ceil(x)`、`sqrt(x)`、`min(a, b)`、`max(a, b)`、`args()`、`trim(string)`、`upper(string)`、`lower(string)`、`replace(string, old, new)`、`contains(collection, value)`、`reverse(string_or_array)`、`map(array, function)`、`filter(array, function)`、`reduce(array, function, initial)`、`sort(array)`。
 
@@ -133,7 +152,7 @@ let q = Person("Bob", 30);
 - `random` 校验范围与正数/有限性。
 - 内置函数元数据（参数范围、返回类型、文档）由 LSP crate 的 `shared::BUILTINS` 统一提供，核心函数注册表与之一致。
 
-## 8. 错误
+## 9. 错误
 
 - 词法错误：未知字符、非法数字、非法转义、未闭合字符串/注释。
 - 语法错误：解析器容错继续并收集多个 `ParserError`。

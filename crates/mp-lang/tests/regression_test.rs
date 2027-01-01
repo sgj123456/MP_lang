@@ -589,3 +589,104 @@ fn interpreter_loop_and_call_workload_stays_fast() {
         "workload took too long: {elapsed:?}"
     );
 }
+
+fn temp_module_dir(name: &str) -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNTER: AtomicUsize = AtomicUsize::new(0);
+    let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("mp-lang-{name}-{}-{id}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn eval_file_in(dir: &std::path::Path, source: &str) -> Result<Value, mp_lang::InterpreterError> {
+    let (tokens, errors) = tokenize_with_errors(source);
+    assert!(errors.is_empty(), "lexer errors: {errors:?}");
+    let (ast, errors) = mp_lang::parser::parse_with_errors(tokens);
+    assert!(errors.is_empty(), "parser errors: {errors:?}");
+    mp_lang::runtime::eval::eval_file_with_args(ast, Vec::new(), Some(dir.to_path_buf()))
+}
+
+#[test]
+fn modules_export_functions_structs_and_values_with_relative_imports() {
+    let dir = temp_module_dir("exports");
+    std::fs::create_dir_all(dir.join("nested")).unwrap();
+    std::fs::write(
+        dir.join("nested/value.mp"),
+        "let base = 10\nfn double(x) { return x * 2 }\nstruct Point { x = 0, y = 0 }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("lib.mp"),
+        "import \"nested/value.mp\" as value\nfn make(x, y) { return value.Point(x, y) }\nlet answer = value.base + 32\n",
+    )
+    .unwrap();
+    let result = eval_file_in(
+        &dir,
+        "import \"lib.mp\" as lib\nlet p = lib.make(2, 3)\np.x + p.y + lib.answer + lib.value.double(4)",
+    )
+    .unwrap();
+    assert_eq!(result, int(55));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn importing_same_module_reuses_shared_module_object() {
+    let dir = temp_module_dir("cache");
+    std::fs::write(
+        dir.join("state.mp"),
+        "let shared = {}\nlet count = 0\nfn bump() { count = count + 1\n return count }\n",
+    )
+    .unwrap();
+    let result = eval_file_in(
+        &dir,
+        "import \"state.mp\" as a\nimport \"state.mp\" as b\na.shared[\"n\"] = 7\nlet first = a.bump()\nlet second = b.bump()\na.shared[\"n\"] + first + second",
+    )
+    .unwrap();
+    assert_eq!(result, int(10));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn circular_imports_share_placeholder_module_objects() {
+    let dir = temp_module_dir("cycle");
+    std::fs::write(
+        dir.join("a.mp"),
+        "import \"b.mp\" as b\nlet name = \"a\"\nfn b_name() { return b.name }\nfn b_aname() { return b.a_name() }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("b.mp"),
+        "import \"a.mp\" as a\nlet name = \"b\"\nfn a_name() { return a.name }\n",
+    )
+    .unwrap();
+    let result = eval_file_in(
+        &dir,
+        "import \"a.mp\" as a\nimport \"b.mp\" as b\na.b_name() + b.a_name() + a.b_aname()",
+    )
+    .unwrap();
+    assert_eq!(result, Value::String("baa".to_string()));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn module_load_errors_are_reported_without_panics() {
+    let dir = temp_module_dir("errors");
+    let missing = eval_file_in(&dir, "import \"missing.mp\" as m\nm").unwrap_err();
+    assert!(
+        missing.to_string().contains("Cannot resolve import"),
+        "{missing}"
+    );
+
+    std::fs::write(dir.join("bad_syntax.mp"), "let x = ").unwrap();
+    let syntax = eval_file_in(&dir, "import \"bad_syntax.mp\" as bad\n1").unwrap_err();
+    assert!(
+        syntax.to_string().contains("Parser error in module"),
+        "{syntax}"
+    );
+
+    std::fs::write(dir.join("bad_runtime.mp"), "missing_name + 1").unwrap();
+    let runtime = eval_file_in(&dir, "import \"bad_runtime.mp\" as bad\n1").unwrap_err();
+    assert!(runtime.to_string().contains("Error in module"), "{runtime}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

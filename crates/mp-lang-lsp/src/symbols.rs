@@ -76,6 +76,28 @@ impl MpSymbols {
                 };
                 symbols.push(symbol);
             }
+            StmtKind::Import {
+                path,
+                alias,
+                alias_span,
+            } => {
+                if alias.is_empty() {
+                    return;
+                }
+                let range = name_range(*alias_span, alias);
+                #[allow(deprecated)]
+                let symbol = DocumentSymbol {
+                    name: alias.clone(),
+                    detail: Some(format!("import \"{path}\"")),
+                    kind: SymbolKind::MODULE,
+                    tags: None,
+                    deprecated: None,
+                    range,
+                    selection_range: range,
+                    children: None,
+                };
+                symbols.push(symbol);
+            }
             StmtKind::Struct {
                 name,
                 name_span,

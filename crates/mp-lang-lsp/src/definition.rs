@@ -211,6 +211,11 @@ fn collect_stmt_definitions(stmts: &[Stmt], symbols: &mut HashMap<String, Vec<Sp
                 symbols.entry(name.clone()).or_default().push(*name_span);
                 collect_expr_definitions(body, symbols);
             }
+            StmtKind::Import {
+                alias, alias_span, ..
+            } => {
+                symbols.entry(alias.clone()).or_default().push(*alias_span);
+            }
             StmtKind::Struct {
                 name,
                 name_span,

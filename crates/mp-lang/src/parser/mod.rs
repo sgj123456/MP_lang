@@ -76,6 +76,8 @@ impl Parser {
         self.delete_empty_statements();
         let stmt = if self.match_token(&TokenKind::Let) {
             self.let_statement()
+        } else if self.match_token(&TokenKind::Import) {
+            self.import_statement()
         } else if self.match_token(&TokenKind::Fn) {
             self.function_statement()
         } else if self.match_token(&TokenKind::Struct) {
@@ -148,6 +150,37 @@ impl Parser {
                 body: Box::new(body),
             },
             span: keyword_span,
+        }
+    }
+
+    fn import_statement(&mut self) -> Stmt {
+        let import_span = self.previous().span;
+        let path = match &self.peek().kind {
+            TokenKind::String(path) => {
+                let path = path.clone();
+                self.advance();
+                path
+            }
+            _ => {
+                let token = self.peek().clone();
+                self.report_error(ParserError::new(
+                    token.span,
+                    error::ParserErrorKind::UnexpectedToken(token),
+                    "Expect string path after 'import'".into(),
+                ));
+                String::new()
+            }
+        };
+        self.consume(&TokenKind::As, "Expect 'as' after import path");
+        let alias = self.consume_identifier();
+        let alias_span = self.previous().span;
+        Stmt {
+            kind: StmtKind::Import {
+                path,
+                alias,
+                alias_span,
+            },
+            span: import_span,
         }
     }
 

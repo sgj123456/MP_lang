@@ -350,6 +350,13 @@ fn collect_variables(ast: &[Stmt], position: Position, variables: &mut HashMap<S
                 }
                 collect_expr_variables(body, position, variables);
             }
+            StmtKind::Import {
+                alias, alias_span, ..
+            } => {
+                if defined_before(*alias_span, position) {
+                    variables.insert(alias.clone(), "object".to_string());
+                }
+            }
             StmtKind::Struct {
                 name,
                 name_span,
@@ -438,7 +445,10 @@ fn collect_struct_fields(stmts: &[Stmt], structs: &mut HashMap<String, Vec<Strin
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
                 collect_struct_fields_expr(expr, structs);
             }
-            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
         }
     }
 }
@@ -515,7 +525,10 @@ fn collect_binding_fields(
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
                 collect_binding_fields_expr(expr, position, structs, bindings);
             }
-            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+            StmtKind::Import { .. }
+            | StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None) => {}
         }
     }
 }

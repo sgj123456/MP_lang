@@ -130,6 +130,7 @@ impl MpInlayHints {
                 self.extract_hints_from_expr(expr, hints, scopes);
             }
             StmtKind::Struct { .. }
+            | StmtKind::Import { .. }
             | StmtKind::Break
             | StmtKind::Continue
             | StmtKind::Return(None) => {}

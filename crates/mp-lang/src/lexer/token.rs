@@ -76,6 +76,8 @@ pub enum TokenKind {
     Continue,
     Return,
     Struct,
+    Import,
+    As,
     Nil,
     Eof,
 }
@@ -144,6 +146,8 @@ impl fmt::Display for TokenKind {
             TokenKind::Continue => write!(f, "continue"),
             TokenKind::Return => write!(f, "return"),
             TokenKind::Struct => write!(f, "struct"),
+            TokenKind::Import => write!(f, "import"),
+            TokenKind::As => write!(f, "as"),
             TokenKind::Nil => write!(f, "nil"),
             TokenKind::Eof => write!(f, "End of file"),
         }

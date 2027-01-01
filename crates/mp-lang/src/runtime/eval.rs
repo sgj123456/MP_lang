@@ -1,9 +1,11 @@
 use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::{
-    lexer::{Span, TokenKind},
-    parser::{Expr, ExprKind, Stmt, StmtKind},
+    lexer::{Span, TokenKind, tokenize_with_errors},
+    parser::{Expr, ExprKind, Stmt, StmtKind, parse_with_errors},
     runtime::{
         environment::{
             Environment,
@@ -22,6 +24,10 @@ pub struct EvalContext {
     pub function_depth: usize,
     pub struct_depth: usize,
     pub script_args: Vec<String>,
+    /// Base directory used to resolve relative `import` paths.
+    pub module_base_dir: Option<PathBuf>,
+    /// Cache of loaded modules keyed by canonical path.
+    pub module_cache: HashMap<PathBuf, Value>,
 }
 
 impl EvalContext {
@@ -35,9 +41,20 @@ pub fn eval(ast: Vec<Stmt>) -> Result<Value, InterpreterError> {
 }
 
 pub fn eval_with_args(ast: Vec<Stmt>, script_args: Vec<String>) -> Result<Value, InterpreterError> {
+    eval_file_with_args(ast, script_args, None)
+}
+
+/// Evaluate a parsed file whose relative imports resolve against `base_dir`
+/// (usually the directory containing the script).
+pub fn eval_file_with_args(
+    ast: Vec<Stmt>,
+    script_args: Vec<String>,
+    base_dir: Option<PathBuf>,
+) -> Result<Value, InterpreterError> {
     let env = Rc::new(RefCell::new(Environment::new_root()));
     let mut ctx = EvalContext {
         script_args,
+        module_base_dir: base_dir,
         ..Default::default()
     };
     eval_program(&ast, &env, &mut ctx)
@@ -135,6 +152,7 @@ fn eval_stmt_inner(
             eval_expr_ctx(expr, env, ctx)?;
             Ok(Value::Nil)
         }
+        StmtKind::Import { path, alias, .. } => eval_import_stmt(path, alias, env, ctx),
         StmtKind::Let { name, value, .. } => eval_let_stmt(name, value, env, ctx),
         StmtKind::Function {
             name, params, body, ..
@@ -145,6 +163,97 @@ fn eval_stmt_inner(
         StmtKind::Result(expr) => eval_expr_ctx(expr, env, ctx),
         StmtKind::Return(value) => eval_return_stmt(value.as_ref(), env, ctx),
     }
+}
+
+#[inline(never)]
+fn eval_import_stmt(
+    path: &str,
+    alias: &str,
+    env: &Rc<RefCell<Environment>>,
+    ctx: &mut EvalContext,
+) -> Result<Value, InterpreterError> {
+    let module = load_module(path, ctx)?;
+    env.borrow_mut().define(alias.to_string(), module)?;
+    Ok(Value::Nil)
+}
+
+#[inline(never)]
+fn load_module(path: &str, ctx: &mut EvalContext) -> Result<Value, InterpreterError> {
+    let base = ctx
+        .module_base_dir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("."));
+    let candidate = if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        base.join(path)
+    };
+    let canonical = candidate.canonicalize().map_err(|error| {
+        InterpreterError::InvalidOperation(format!("Cannot resolve import '{path}': {error}"))
+    })?;
+    if let Some(module) = ctx.module_cache.get(&canonical) {
+        return Ok(module.clone());
+    }
+    // Register a shared placeholder before evaluation so cyclic imports see
+    // the same module object, then populate it once evaluation completes.
+    let module_object = Rc::new(RefCell::new(ObjectData::new()));
+    let placeholder = Value::Object(module_object.clone());
+    ctx.module_cache
+        .insert(canonical.clone(), placeholder.clone());
+    let result = evaluate_module(&canonical, &module_object, ctx);
+    match result {
+        Ok(()) => {
+            ctx.module_cache.insert(canonical, placeholder.clone());
+            Ok(placeholder)
+        }
+        Err(error) => {
+            ctx.module_cache.remove(&canonical);
+            Err(error)
+        }
+    }
+}
+
+fn evaluate_module(
+    canonical: &Path,
+    module_object: &Rc<RefCell<ObjectData>>,
+    ctx: &mut EvalContext,
+) -> Result<(), InterpreterError> {
+    let display_path = canonical.display();
+    let source = std::fs::read_to_string(canonical).map_err(|error| {
+        InterpreterError::InvalidOperation(format!("Cannot read module '{display_path}': {error}"))
+    })?;
+    let (tokens, lexer_errors) = tokenize_with_errors(&source);
+    if !lexer_errors.is_empty() {
+        let details: Vec<String> = lexer_errors.iter().map(ToString::to_string).collect();
+        return Err(InterpreterError::InvalidOperation(format!(
+            "Lexer error in module '{display_path}': {}",
+            details.join("; ")
+        )));
+    }
+    let (ast, parser_errors) = parse_with_errors(tokens);
+    if !parser_errors.is_empty() {
+        let details: Vec<String> = parser_errors.iter().map(ToString::to_string).collect();
+        return Err(InterpreterError::InvalidOperation(format!(
+            "Parser error in module '{display_path}': {}",
+            details.join("; ")
+        )));
+    }
+    let env = Rc::new(RefCell::new(Environment::new_root()));
+    let previous_dir = ctx.module_base_dir.take();
+    ctx.module_base_dir = canonical.parent().map(Path::to_path_buf);
+    let result = eval_program(&ast, &env, ctx);
+    ctx.module_base_dir = previous_dir;
+    if let Err(error) = result {
+        return Err(InterpreterError::InvalidOperation(format!(
+            "Error in module '{display_path}': {error}"
+        )));
+    }
+    let mut object = ObjectData::new();
+    for (name, value) in env.borrow().exported_values() {
+        object.insert(name, value);
+    }
+    *module_object.borrow_mut() = object;
+    Ok(())
 }
 
 #[inline(never)]

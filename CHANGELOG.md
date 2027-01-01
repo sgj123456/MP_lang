@@ -6,6 +6,7 @@
 - Lexer with UTF-16 columns, comment tokens and recoverable lexer errors.
 - Recursive-descent parser with error recovery, postfix chains after calls, hoisted top-level `fn`/`struct`, and deferred struct default evaluation.
 - Tree-walking runtime with lexical closures, first-class functions/lambdas/struct constructors, reference semantics with insertion-ordered objects, cycle-safe equality/printing/deep clone, checked arithmetic, recursion/struct depth limits and expression-level error spans with call stacks.
+- Modules via `import "path" as alias`: relative module resolution from the script/module directory, per-canonical-path cache, ordered exported object of top-level bindings, and cycle-safe placeholder objects.
 - Builtins: `print`, `input`, `int`, `float`, `str`, `len`, `type`, `random`, `push`, `pop`, `time`, `slice`, `split`, `join`, `keys`, `abs`, `floor`, `ceil`, `sqrt`, `min`, `max`, `args`, `trim`, `upper`, `lower`, `replace`, `contains`, `reverse`, `map`, `filter`, `reduce`, `sort`, with runtime argument-count validation.
 
 ### Formatter (`mp-lang-formatter`)

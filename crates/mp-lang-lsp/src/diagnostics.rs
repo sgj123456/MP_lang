@@ -367,6 +367,25 @@ impl StaticAnalyzer {
         top_level: bool,
     ) {
         match &stmt.kind {
+            StmtKind::Import {
+                alias, alias_span, ..
+            } => {
+                let duplicated = self
+                    .decl_scopes
+                    .last()
+                    .map(|s| s.contains_key(alias))
+                    .unwrap_or(false)
+                    || (self.decl_scopes.len() == 1 && is_builtin_function(alias));
+                if duplicated {
+                    diagnostics.push(self.diagnostic(
+                        *alias_span,
+                        DiagnosticSeverity::ERROR,
+                        "MP003",
+                        format!("Variable '{alias}' is already defined"),
+                    ));
+                }
+                self.add_decl_variable(alias, *alias_span, "object".to_string());
+            }
             StmtKind::Let {
                 name,
                 name_span,
@@ -694,6 +713,11 @@ impl StaticAnalyzer {
 
     fn check_stmt(&mut self, stmt: &Stmt, diagnostics: &mut Vec<Diagnostic>) {
         match &stmt.kind {
+            StmtKind::Import {
+                alias, alias_span, ..
+            } => {
+                self.add_usage_variable(alias, *alias_span, "object".to_string(), true);
+            }
             StmtKind::Let {
                 name,
                 name_span,

@@ -137,6 +137,28 @@ impl Environment {
     }
 
     /// Look up a value; functions are first-class values too.
+    /// Values defined directly in this scope, excluding builtins. Used when a
+    /// module finishes executing to build its exported object.
+    pub fn exported_values(&self) -> Vec<(String, Value)> {
+        let mut exports = Vec::new();
+        for (name, value) in &self.locals {
+            if BuiltinFunction::ALL
+                .iter()
+                .any(|builtin| builtin.name() == name)
+            {
+                continue;
+            }
+            let exported = match value {
+                EnvironmentValue::Variable(value) => value.clone(),
+                EnvironmentValue::Function(function) => Value::Function(function.clone()),
+                EnvironmentValue::Struct(def) => Value::Function(Function::Struct(def.clone())),
+            };
+            exports.push((name.clone(), exported));
+        }
+        exports.sort_by(|a, b| a.0.cmp(&b.0));
+        exports
+    }
+
     pub fn get_value(&self, name: &str) -> Option<Value> {
         match self.get(name) {
             Some(EnvironmentValue::Variable(value)) => Some(value),

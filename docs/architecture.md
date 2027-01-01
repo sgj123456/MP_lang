@@ -34,7 +34,7 @@ Vec<Token> + Vec<LexerError>   （包含 Comment/Newline token）
   │ Parser::parse / parse_with_errors
   ▼
 Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
-  ├─▶ eval / eval_with_env ──▶ Result<Value, InterpreterError>
+  ├─▶ eval / eval_file_with_args ──▶ Result<Value, InterpreterError>（含 import 模块加载）
   ├─▶ Formatter ──▶ 规范源码（保留注释/空行）
   └─▶ LSP shared::parse_document（缓存 tokens/AST/错误）
         ├─ diagnostics / inlay / completion
@@ -43,7 +43,7 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 
 ## 3. AST（`parser/ast.rs`）
 
-- 顶层 `StmtKind`：`Let { name, name_span, value }`、`Function { name, name_span, params, body }`、`Struct { name, name_span, fields }`、`Expr`、`Result`、`Return`、`Break`、`Continue`。
+- 顶层 `StmtKind`：`Import { path, alias, alias_span }`、`Let { name, name_span, value }`、`Function { name, name_span, params, body }`、`Struct { name, name_span, fields }`、`Expr`、`Result`、`Return`、`Break`、`Continue`。
 - `Result` 表示块尾/程序尾表达式值；parser 在语句序列结束时把最后一条 `Expr` 替换为 `Result`，与是否有分号无关。
 - `ExprKind` 包含：字面量、`Variable`、`BinaryOp`、`UnaryOp`、`FunctionCall { name, args }`（直接按名调用）、`Call { callee, args }`（任意表达式调用）、`Lambda { params, body }`、`If`、`While`、`Block`、`Array`、`Object`、`Index`、`GetProperty`、`Parenthesized`。
 - `Expr::children()` 是通用遍历入口；新增 AST 变体时必须同步更新它以及各遍历实现。
@@ -82,7 +82,8 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 
 ## 7. 求值器（`runtime/eval.rs`）
 
-- `EvalContext { call_depth, loop_depth, function_depth }`，`MAX_CALL_DEPTH = 128`。
+- `EvalContext { call_depth, loop_depth, function_depth, script_args, module_base_dir, module_cache }`，`MAX_CALL_DEPTH = 128`。
+- 模块导入：`eval_file_with_args` 接收脚本目录作为 `module_base_dir`；`load_module` 将相对路径解析为 canonical 路径并查 `module_cache`，未命中时先插入共享空对象占位再在独立根环境执行模块，完成后用 `Environment::exported_values()` 填充导出字段，失败则移除缓存并包装为含模块路径的 `InvalidOperation` 错误；循环导入因占位对象而共享引用。
 - `eval_program` 预注册所有顶层 `Function`/`Struct` 实现声明提升，执行阶段跳过其重复定义；与 LSP 静态分析的前向可见性一致。
 - `eval_stmt_ctx` 调用 `eval_stmt_inner`，对非 `Return/Break/Continue` 且未被包装的错误附加语句 `span`（`WithSpan`）。
 - 为降低调试模式栈帧，`eval_expr_ctx` 是轻量分发函数，各复杂分支拆分到 `#[inline(never)]` 辅助函数（`eval_binary_op`、`eval_named_call`、`eval_dynamic_call`、`eval_index`、`eval_get_property`、`eval_while`、`eval_if`、`eval_block_expr`、`eval_array`、`eval_object`）。提高递归上限前必须验证测试默认 2MB 栈不溢出（256 曾溢栈）。

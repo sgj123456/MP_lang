@@ -914,3 +914,71 @@ fn workspace_rename_and_references_span_open_documents() {
             .all(|loc| loc.uri.as_str() == "file:///b.mp")
     );
 }
+
+#[test]
+fn diagnostics_understand_import_aliases() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("import \"lib.mp\" as lib\nlib.value");
+    assert!(
+        items
+            .iter()
+            .all(|d| d.code != Some(NumberOrString::String("MP005".to_string()))),
+        "alias usage must not be undefined: {items:?}"
+    );
+    let (unused, _) = diagnostics.analyze("import \"lib.mp\" as lib\n1");
+    let warnings = unused
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP016".to_string())))
+        .count();
+    assert_eq!(warnings, 1, "{unused:?}");
+    let (duplicate, _) = diagnostics.analyze("import \"a.mp\" as lib\nimport \"b.mp\" as lib");
+    assert!(
+        duplicate
+            .iter()
+            .any(|d| d.code == Some(NumberOrString::String("MP003".to_string()))),
+        "{duplicate:?}"
+    );
+}
+
+#[test]
+fn completion_definition_rename_and_symbols_support_import_aliases() {
+    let content = "import \"lib.mp\" as lib\nlib.value";
+    let completion = MpCompleter::new().complete(content, Position::new(1, 0));
+    let labels: Vec<_> = completion.iter().map(|item| item.label.as_str()).collect();
+    assert!(labels.contains(&"lib"), "{labels:?}");
+    let lib_item = completion.iter().find(|item| item.label == "lib").unwrap();
+    assert_eq!(lib_item.detail.as_deref(), Some("object"));
+
+    let definition = MpDefinition::new();
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(content, Position::new(1, 0), "file:///main.mp")
+    else {
+        panic!("expected import alias definition");
+    };
+    assert_eq!(location.range.start.line, 0);
+    assert_eq!(location.range.start.character, 19);
+
+    let rename = MpRename::new();
+    let edit = rename
+        .rename(content, Position::new(1, 0), "module", "file:///main.mp")
+        .unwrap();
+    let ranges: Vec<_> = edit
+        .changes
+        .as_ref()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .iter()
+        .map(|e| (e.range.start.line, e.range.start.character))
+        .collect();
+    assert_eq!(ranges, vec![(0, 19), (1, 0)]);
+
+    let symbols = MpSymbols::new().symbols(content);
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0].name, "lib");
+    assert_eq!(
+        symbols[0].kind,
+        tower_lsp_server::ls_types::SymbolKind::MODULE
+    );
+}

@@ -222,7 +222,8 @@ mod tests {
         use std::path::Path;
 
         let examples_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-        let mut example_files: Vec<_> = fs::read_dir(examples_dir)
+        let examples_dir = examples_dir.canonicalize().unwrap();
+        let mut example_files: Vec<_> = fs::read_dir(&examples_dir)
             .unwrap()
             .filter_map(|entry| entry.ok())
             .filter(|entry| {
@@ -242,7 +243,11 @@ mod tests {
             let (tokens, errors) = tokenize_with_errors(&content);
             assert!(errors.is_empty());
             let ast = parse(tokens);
-            let result = eval(ast);
+            let result = mp_lang::runtime::eval::eval_file_with_args(
+                ast,
+                Vec::new(),
+                Some(examples_dir.clone()),
+            );
 
             match result {
                 Ok(_) | Err(mp_lang::InterpreterError::Return(_)) => {

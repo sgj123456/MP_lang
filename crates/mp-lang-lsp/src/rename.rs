@@ -446,6 +446,11 @@ impl<'a> IndexBuilder<'a> {
 
     fn traverse_stmt(&mut self, stmt: &Stmt, hoisted: bool) {
         match &stmt.kind {
+            StmtKind::Import {
+                alias, alias_span, ..
+            } => {
+                self.add_binding(alias, *alias_span, true, hoisted);
+            }
             StmtKind::Let {
                 name,
                 name_span,

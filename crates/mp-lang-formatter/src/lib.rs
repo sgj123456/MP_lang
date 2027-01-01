@@ -181,6 +181,13 @@ impl Formatter {
 
     fn format_statement(&mut self, stmt: &Stmt) {
         match &stmt.kind {
+            StmtKind::Import { path, alias, .. } => {
+                self.add_indent();
+                self.output.push_str("import \"");
+                self.output.push_str(&escape_string(path));
+                self.output.push_str("\" as ");
+                self.output.push_str(alias);
+            }
             StmtKind::Let { name, value, .. } => {
                 self.add_indent();
                 self.output.push_str("let ");

@@ -116,7 +116,10 @@ impl Expr {
                         StmtKind::Struct { fields, .. } => {
                             children.extend(fields.iter().filter_map(|(_, v)| v.as_ref()));
                         }
-                        StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+                        StmtKind::Import { .. }
+                        | StmtKind::Break
+                        | StmtKind::Continue
+                        | StmtKind::Return(None) => {}
                     }
                 }
             }
@@ -160,6 +163,11 @@ pub struct Stmt {
 
 #[derive(Debug, PartialEq, Clone)]
 pub enum StmtKind {
+    Import {
+        path: String,
+        alias: String,
+        alias_span: Span,
+    },
     Expr(Expr),
     Let {
         name: String,

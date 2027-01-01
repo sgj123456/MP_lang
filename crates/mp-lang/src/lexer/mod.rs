@@ -332,6 +332,8 @@ impl Cursor {
             "continue" => TokenKind::Continue,
             "return" => TokenKind::Return,
             "struct" => TokenKind::Struct,
+            "import" => TokenKind::Import,
+            "as" => TokenKind::As,
             _ => TokenKind::Identifier(ident),
         };
 

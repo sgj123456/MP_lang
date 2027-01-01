@@ -17,6 +17,7 @@ straightforward semantics, and includes IDE support via LSP.
 - **Block Expressions**: Code blocks whose last expression is the result
 - **Structs**: User-defined compound types with defaults and required fields
 - **Hoisting**: Top-level functions and structs are visible before their definition
+- **Modules**: `import "path" as alias` loads files relative to the script with caching and cycle-safe exports
 - **REPL**: Interactive programming environment
 - **Formatter**: Built-in code formatter
 - **LSP Support**: Full Language Server Protocol implementation for IDE integration
@@ -33,6 +34,8 @@ straightforward semantics, and includes IDE support via LSP.
 | `let`      | Variable declaration       |
 | `fn`       | Function definition        |
 | `struct`   | Structure definition       |
+| `import`   | Import a module file       |
+| `as`       | Import alias               |
 | `break`    | Exit loop early            |
 | `continue` | Skip to next iteration     |
 | `return`   | Return value from function |
@@ -195,6 +198,19 @@ let person = {
 };
 print(person["name"]);   // or person.name
 ```
+
+### Modules
+
+Use `import "path" as alias` to load another MP file relative to the current script directory:
+
+```mp
+import "lib_math.mp" as math
+
+let p = math.Point(3, 4)
+print(math.add(p.x, p.y))
+```
+
+Exports are the module's top-level non-builtin bindings (`let`, `fn`, `struct`). Modules are cached per canonical path and circular imports share placeholder objects.
 
 ### Structs
 
