@@ -1,7 +1,9 @@
 use std::collections::{HashMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent};
+use tower_lsp_server::ls_types::{Position, Range, TextDocumentContentChangeEvent, Uri};
 
 use mp_lang::lexer::{LexerError, Span, Token, TokenKind, tokenize_with_errors};
 use mp_lang::number::Number;
@@ -498,6 +500,22 @@ pub fn apply_content_changes(
         }
     }
     content
+}
+
+/// Resolve a relative or absolute `import` path against the directory of the
+/// importing document's `file://` URI. Returns `None` for non-file URIs,
+/// missing/invalid paths, or non-file targets.
+pub fn resolve_import_path(path: &str, uri: &str) -> Option<PathBuf> {
+    let source_uri = Uri::from_str(uri).ok()?;
+    let source_path = source_uri.to_file_path()?;
+    let base = source_path.parent()?;
+    let candidate = if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        base.join(path)
+    };
+    let canonical = candidate.canonicalize().ok()?;
+    canonical.is_file().then_some(canonical)
 }
 
 #[cfg(test)]

@@ -1,11 +1,10 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
 
 use crate::rename::MpRename;
-use crate::shared::{is_builtin_function, name_range, parse_document};
+use crate::shared::{is_builtin_function, name_range, parse_document, resolve_import_path};
 use crate::symbols::MpSymbols;
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -298,18 +297,7 @@ fn find_import_path_at(
 }
 
 fn import_definition(path: &str, uri: &str) -> Option<GotoDefinitionResponse> {
-    let source_uri = Uri::from_str(uri).ok()?;
-    let source_path = source_uri.to_file_path()?;
-    let base: PathBuf = source_path.parent()?.to_path_buf();
-    let candidate = if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        base.join(path)
-    };
-    let canonical = candidate.canonicalize().ok()?;
-    if !canonical.is_file() {
-        return None;
-    }
+    let canonical = resolve_import_path(path, uri)?;
     let target = Uri::from_file_path(canonical)?;
     Some(GotoDefinitionResponse::Scalar(Location {
         uri: target,

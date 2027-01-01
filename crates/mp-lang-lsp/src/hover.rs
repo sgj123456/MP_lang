@@ -1,4 +1,4 @@
-use crate::shared::{builtin, parse_document};
+use crate::shared::{builtin, parse_document, resolve_import_path};
 use mp_lang::{
     lexer::TokenKind,
     parser::{Expr, ExprKind, Stmt, StmtKind},
@@ -20,28 +20,46 @@ impl MpHover {
     }
 
     pub fn hover(&self, content: &str, position: Position) -> Option<Hover> {
+        self.hover_with_uri(content, position, None)
+    }
+
+    /// Like `hover`, but resolves `import "path"` strings relative to the
+    /// importing document when a `file://` URI is available.
+    pub fn hover_with_uri(
+        &self,
+        content: &str,
+        position: Position,
+        uri: Option<&str>,
+    ) -> Option<Hover> {
         let document = parse_document(content);
         let tokens = &document.tokens;
 
         let line = position.line as usize + 1;
         let col = position.character as usize + 1;
 
-        for token in tokens {
+        for (index, token) in tokens.iter().enumerate() {
             let width = token.width();
             if width == 0 || token.span.line != line {
                 continue;
             }
             let start = token.span.column;
-            let end = start + width;
+            let end = start.saturating_add(width);
             if start <= col && col < end {
-                return self.get_hover_for_token(&document.ast, token);
+                return self.get_hover_for_token(&document.ast, tokens, index, uri);
             }
         }
 
         None
     }
 
-    fn get_hover_for_token(&self, ast: &[Stmt], token: &mp_lang::lexer::Token) -> Option<Hover> {
+    fn get_hover_for_token(
+        &self,
+        ast: &[Stmt],
+        tokens: &[mp_lang::lexer::Token],
+        index: usize,
+        uri: Option<&str>,
+    ) -> Option<Hover> {
+        let token = &tokens[index];
         let text = match &token.kind {
             TokenKind::Identifier(name) => {
                 if let Some(spec) = builtin(name) {
@@ -56,7 +74,21 @@ impl MpHover {
             }
             TokenKind::Number(n) => format!("**Number**: {n}"),
             TokenKind::Boolean(b) => format!("**Boolean**: {b}"),
-            TokenKind::String(s) => format!("**String**: \"{s}\""),
+            TokenKind::String(s) => {
+                let is_import = tokens[..index]
+                    .iter()
+                    .rev()
+                    .find(|prior| !matches!(prior.kind, TokenKind::Comment(_) | TokenKind::Newline))
+                    .is_some_and(|prior| prior.kind == TokenKind::Import);
+                if is_import {
+                    match uri.and_then(|uri| resolve_import_path(s, uri)) {
+                        Some(path) => format!("**Module**: `{}`", path.display()),
+                        None => format!("**Module not found**: `{s}`"),
+                    }
+                } else {
+                    format!("**String**: \"{s}\"")
+                }
+            }
             TokenKind::Nil => "**nil** - The nil value".to_string(),
             TokenKind::Let => "**let** - Variable declaration keyword".to_string(),
             TokenKind::Fn => "**fn** - Function definition keyword".to_string(),

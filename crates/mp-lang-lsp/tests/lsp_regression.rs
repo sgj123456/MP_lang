@@ -1037,3 +1037,43 @@ fn goto_definition_opens_imported_module_file() {
     assert!(missing.is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn hover_on_import_path_shows_resolved_module() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_hover_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let canonical = module_path.canonicalize().unwrap();
+
+    let content = "import \"lib.mp\" as lib\nlib.value";
+    let hover = MpHover::new();
+    let found = hover
+        .hover_with_uri(content, Position::new(0, 8), Some(&uri))
+        .expect("hover on existing import path");
+    let tower_lsp_server::ls_types::HoverContents::Scalar(
+        tower_lsp_server::ls_types::MarkedString::String(text),
+    ) = found.contents
+    else {
+        panic!("expected scalar hover");
+    };
+    assert!(text.contains(&canonical.display().to_string()), "{text}");
+
+    let missing = hover
+        .hover_with_uri(
+            "import \"missing.mp\" as lib\nlib.value",
+            Position::new(0, 8),
+            Some(&uri),
+        )
+        .expect("hover on missing import path");
+    let tower_lsp_server::ls_types::HoverContents::Scalar(
+        tower_lsp_server::ls_types::MarkedString::String(text),
+    ) = missing.contents
+    else {
+        panic!("expected scalar hover");
+    };
+    assert!(text.contains("Module not found"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

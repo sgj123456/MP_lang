@@ -164,7 +164,7 @@ impl LanguageServer for MpLanguageServer {
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
-        Ok(self.hover.hover(content, position))
+        Ok(self.hover.hover_with_uri(content, position, Some(&uri)))
     }
 
     async fn document_symbol(
