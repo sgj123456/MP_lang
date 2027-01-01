@@ -361,6 +361,42 @@ fn string_collection_and_math_builtins_work() {
         eval_source("min(2.5, 3)").unwrap(),
         Value::Number(mp_lang::Number::Float(2.5))
     );
+    assert_eq!(
+        eval_source("trim(\"  hi  \")").unwrap(),
+        Value::String("hi".to_string())
+    );
+    assert_eq!(
+        eval_source("upper(\"héllo\")").unwrap(),
+        Value::String("HÉLLO".to_string())
+    );
+    assert_eq!(
+        eval_source("lower(\"AbC\")").unwrap(),
+        Value::String("abc".to_string())
+    );
+    assert_eq!(
+        eval_source("replace(\"a-b-a\", \"a\", \"xy\")").unwrap(),
+        Value::String("xy-b-xy".to_string())
+    );
+    assert_eq!(
+        eval_source("contains(\"hello\", \"ell\")").unwrap(),
+        Value::Boolean(true)
+    );
+    assert_eq!(
+        eval_source("contains([1, 2, 3], 2)").unwrap(),
+        Value::Boolean(true)
+    );
+    assert_eq!(
+        eval_source("contains([1, 2, 3], 4)").unwrap(),
+        Value::Boolean(false)
+    );
+    assert_eq!(
+        eval_source("reverse(\"héllo\")").unwrap(),
+        Value::String("olléh".to_string())
+    );
+    assert_eq!(
+        eval_source("str(reverse([1, 2, 3]))").unwrap(),
+        Value::String("[3, 2, 1]".to_string())
+    );
 
     for source in [
         "slice(1, 0)",
@@ -376,6 +412,15 @@ fn string_collection_and_math_builtins_work() {
         "min(1)",
         "max(1, \"x\")",
         "slice(\"abc\", 0, 1, 2)",
+        "trim(1)",
+        "upper(1)",
+        "lower(1)",
+        "replace(\"a\", \"\", \"b\")",
+        "replace(\"a\", \"a\")",
+        "contains(1, 2)",
+        "contains(\"a\", 1)",
+        "reverse(1)",
+        "trim(\"a\", \"b\")",
     ] {
         assert!(eval_source(source).is_err(), "{source}");
     }

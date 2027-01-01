@@ -87,6 +87,10 @@ straightforward semantics, and includes IDE support via LSP.
 | `abs(x)` / `floor(x)` / `ceil(x)` / `sqrt(x)` | Math helpers        |
 | `min(a, b)` / `max(a, b)` | Smaller/larger of two numbers |
 | `args()`             | Script command-line arguments as string array |
+| `trim(s)` / `upper(s)` / `lower(s)` | String whitespace/case helpers |
+| `replace(s, old, new)` | Replace all occurrences in a string |
+| `contains(collection, value)` | Check substring or array element |
+| `reverse(x)`         | Reverse a string or array |
 
 ## Usage
 

@@ -172,6 +172,48 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         return_type: "array",
         doc: "args() - Command-line script arguments as an array of strings",
     },
+    BuiltinSpec {
+        name: "trim",
+        min_args: 1,
+        max_args: 1,
+        return_type: "string",
+        doc: "trim(string) - Remove leading and trailing whitespace",
+    },
+    BuiltinSpec {
+        name: "upper",
+        min_args: 1,
+        max_args: 1,
+        return_type: "string",
+        doc: "upper(string) - Convert a string to uppercase",
+    },
+    BuiltinSpec {
+        name: "lower",
+        min_args: 1,
+        max_args: 1,
+        return_type: "string",
+        doc: "lower(string) - Convert a string to lowercase",
+    },
+    BuiltinSpec {
+        name: "replace",
+        min_args: 3,
+        max_args: 3,
+        return_type: "string",
+        doc: "replace(string, old, new) - Replace all occurrences of old with new",
+    },
+    BuiltinSpec {
+        name: "contains",
+        min_args: 2,
+        max_args: 2,
+        return_type: "boolean",
+        doc: "contains(collection, value) - Check for a substring or array element",
+    },
+    BuiltinSpec {
+        name: "reverse",
+        min_args: 1,
+        max_args: 1,
+        return_type: "unknown",
+        doc: "reverse(string_or_array) - Reverse a string or array",
+    },
 ];
 
 pub fn builtin(name: &str) -> Option<&'static BuiltinSpec> {

@@ -287,6 +287,16 @@ impl MpCompleter {
             "keys" => ("collection", "Object or struct"),
             "abs" | "floor" | "ceil" | "sqrt" => ("number", "Numeric input"),
             "min" | "max" => ("a, b", "Two numbers"),
+            "trim" | "upper" | "lower" => ("string", "Input string"),
+            "replace" => (
+                "string, old, new",
+                "String and non-empty search/replacement",
+            ),
+            "contains" => (
+                "collection, value",
+                "String and substring or array and item",
+            ),
+            "reverse" => ("value", "String or array"),
             _ => return Vec::new(),
         };
         let doc = builtin(func_name).map(|s| s.doc.to_string());

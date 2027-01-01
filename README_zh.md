@@ -86,6 +86,10 @@ MP 是一种简单易学的动态类型编程语言。它语法简洁、语义�
 | `abs(x)` / `floor(x)` / `ceil(x)` / `sqrt(x)` | 数学函数 |
 | `min(a, b)` / `max(a, b)` | 两数最小值/最大值 |
 | `args()` | 获取脚本命令行参数数组 |
+| `trim(s)` / `upper(s)` / `lower(s)` | 去除首尾空白 / 大小写转换 |
+| `replace(s, old, new)` | 替换字符串中所有匹配 |
+| `contains(collection, value)` | 检查子串或数组元素是否存在 |
+| `reverse(x)` | 反转字符串或数组 |
 
 ### 属性访问
 

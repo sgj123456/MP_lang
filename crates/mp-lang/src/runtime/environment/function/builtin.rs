@@ -35,6 +35,12 @@ pub enum BuiltinFunction {
     Min,
     Max,
     Args,
+    Trim,
+    Upper,
+    Lower,
+    Replace,
+    Contains,
+    Reverse,
 }
 
 impl BuiltinFunction {
@@ -62,6 +68,12 @@ impl BuiltinFunction {
         BuiltinFunction::Min,
         BuiltinFunction::Max,
         BuiltinFunction::Args,
+        BuiltinFunction::Trim,
+        BuiltinFunction::Upper,
+        BuiltinFunction::Lower,
+        BuiltinFunction::Replace,
+        BuiltinFunction::Contains,
+        BuiltinFunction::Reverse,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -88,6 +100,12 @@ impl BuiltinFunction {
             BuiltinFunction::Min => "min",
             BuiltinFunction::Max => "max",
             BuiltinFunction::Args => "args",
+            BuiltinFunction::Trim => "trim",
+            BuiltinFunction::Upper => "upper",
+            BuiltinFunction::Lower => "lower",
+            BuiltinFunction::Replace => "replace",
+            BuiltinFunction::Contains => "contains",
+            BuiltinFunction::Reverse => "reverse",
         }
     }
 }
@@ -493,6 +511,83 @@ fn min_max(args: Vec<Value>, name: &str, choose_min: bool) -> Result<Value, Inte
     })
 }
 
+fn trim(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "trim")?;
+    match &args[0] {
+        Value::String(text) => Ok(Value::String(text.trim().to_string())),
+        _ => Err(InterpreterError::TypeMismatch(
+            "trim() expects a string".to_string(),
+        )),
+    }
+}
+
+fn upper(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "upper")?;
+    match &args[0] {
+        Value::String(text) => Ok(Value::String(text.to_uppercase())),
+        _ => Err(InterpreterError::TypeMismatch(
+            "upper() expects a string".to_string(),
+        )),
+    }
+}
+
+fn lower(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "lower")?;
+    match &args[0] {
+        Value::String(text) => Ok(Value::String(text.to_lowercase())),
+        _ => Err(InterpreterError::TypeMismatch(
+            "lower() expects a string".to_string(),
+        )),
+    }
+}
+
+fn replace(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 3, "replace")?;
+    match args.as_slice() {
+        [Value::String(text), Value::String(old), Value::String(new)] => {
+            if old.is_empty() {
+                return Err(InterpreterError::InvalidOperation(
+                    "replace() search string must not be empty".to_string(),
+                ));
+            }
+            Ok(Value::String(text.replace(old.as_str(), new)))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "replace() expects three strings".to_string(),
+        )),
+    }
+}
+
+fn contains(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 2, "contains")?;
+    match (&args[0], &args[1]) {
+        (Value::String(text), Value::String(needle)) => {
+            Ok(Value::Boolean(text.contains(needle.as_str())))
+        }
+        (Value::Array(array), needle) => {
+            let found = array.borrow().iter().any(|item| item == needle);
+            Ok(Value::Boolean(found))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "contains() expects a string and substring or an array and item".to_string(),
+        )),
+    }
+}
+
+fn reverse(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "reverse")?;
+    match &args[0] {
+        Value::String(text) => Ok(Value::String(text.chars().rev().collect())),
+        Value::Array(array) => {
+            let reversed: Vec<Value> = array.borrow().iter().rev().cloned().collect();
+            Ok(Value::Array(Rc::new(RefCell::new(reversed))))
+        }
+        _ => Err(InterpreterError::TypeMismatch(
+            "reverse() expects a string or array".to_string(),
+        )),
+    }
+}
+
 fn script_args(args: Vec<Value>, ctx: &EvalContext) -> Result<Value, InterpreterError> {
     check_arity(&args, 0, "args")?;
     let values: Vec<Value> = ctx
@@ -533,6 +628,12 @@ impl Fun for BuiltinFunction {
             BuiltinFunction::Min => min(args),
             BuiltinFunction::Max => max(args),
             BuiltinFunction::Args => script_args(args, ctx),
+            BuiltinFunction::Trim => trim(args),
+            BuiltinFunction::Upper => upper(args),
+            BuiltinFunction::Lower => lower(args),
+            BuiltinFunction::Replace => replace(args),
+            BuiltinFunction::Contains => contains(args),
+            BuiltinFunction::Reverse => reverse(args),
         }
     }
 }
