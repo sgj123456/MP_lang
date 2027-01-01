@@ -1327,3 +1327,25 @@ fn diagnostics_report_unknown_module_export_members() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_diagnostics_inside_blocks_are_not_duplicated() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_nested_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nif true {\n    lib.missing\n}\nif false {\n    import \"nope.mp\" as nope\n    nope.value\n}";
+    let (items, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&uri));
+    let mp017 = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP017".to_string())))
+        .count();
+    let mp018 = items
+        .iter()
+        .filter(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
+        .count();
+    assert_eq!(mp017, 1, "{items:?}");
+    assert_eq!(mp018, 1, "{items:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

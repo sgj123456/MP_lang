@@ -155,6 +155,7 @@ fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Ve
         fn in_expr(expr: &Expr, imports: &mut Vec<(String, String, Span)>) {
             if let ExprKind::Block(stmts) = &expr.kind {
                 collect_imports(stmts, imports);
+                return;
             }
             for child in expr.children() {
                 in_expr(child, imports);
@@ -232,13 +233,9 @@ fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Ve
 
     fn visit_expr(
         expr: &Expr,
-        uri: &str,
         diagnostics: &mut Vec<Diagnostic>,
         module_exports_by_alias: &HashMap<String, Option<HashSet<String>>>,
     ) {
-        if let ExprKind::Block(stmts) = &expr.kind {
-            collect_import_path_diagnostics(stmts, uri, diagnostics);
-        }
         if let ExprKind::GetProperty { object, property } = &expr.kind
             && let ExprKind::Variable(name) = &object.kind
             && let Some(Some(exports)) = module_exports_by_alias.get(name)
@@ -254,27 +251,25 @@ fn collect_import_path_diagnostics(ast: &[Stmt], uri: &str, diagnostics: &mut Ve
             });
         }
         for child in expr.children() {
-            visit_expr(child, uri, diagnostics, module_exports_by_alias);
+            visit_expr(child, diagnostics, module_exports_by_alias);
         }
     }
 
     for stmt in ast {
         match &stmt.kind {
-            StmtKind::Let { value, .. } => {
-                visit_expr(value, uri, diagnostics, &module_exports_by_alias)
-            }
+            StmtKind::Let { value, .. } => visit_expr(value, diagnostics, &module_exports_by_alias),
             StmtKind::Function { body, .. } => {
-                visit_expr(body, uri, diagnostics, &module_exports_by_alias)
+                visit_expr(body, diagnostics, &module_exports_by_alias)
             }
             StmtKind::Struct { fields, .. } => {
                 for (_, default) in fields {
                     if let Some(expr) = default {
-                        visit_expr(expr, uri, diagnostics, &module_exports_by_alias);
+                        visit_expr(expr, diagnostics, &module_exports_by_alias);
                     }
                 }
             }
             StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
-                visit_expr(expr, uri, diagnostics, &module_exports_by_alias);
+                visit_expr(expr, diagnostics, &module_exports_by_alias);
             }
             StmtKind::Import { .. }
             | StmtKind::Break
