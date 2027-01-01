@@ -278,12 +278,12 @@ impl Formatter {
             }
             ExprKind::Array(elements) => {
                 let open = (expr.span.line, expr.span.column);
-                let close = self.delimiter_close.get(&open).copied();
-                let multiline = close
-                    .map(|close| self.has_comments_in_range(open, close))
-                    .unwrap_or(false);
-                if multiline {
-                    let close = close.unwrap();
+                let close = self
+                    .delimiter_close
+                    .get(&open)
+                    .copied()
+                    .filter(|&close| self.has_comments_in_range(open, close));
+                if let Some(close) = close {
                     self.output.push_str("[\n");
                     self.indent += 1;
                     self.suppress_blank_lines += 1;
@@ -317,12 +317,12 @@ impl Formatter {
             }
             ExprKind::Object(properties) => {
                 let open = (expr.span.line, expr.span.column);
-                let close = self.delimiter_close.get(&open).copied();
-                let multiline = close
-                    .map(|close| self.has_comments_in_range(open, close))
-                    .unwrap_or(false);
-                if multiline {
-                    let close = close.unwrap();
+                let close = self
+                    .delimiter_close
+                    .get(&open)
+                    .copied()
+                    .filter(|&close| self.has_comments_in_range(open, close));
+                if let Some(close) = close {
                     if properties.is_empty() {
                         self.output.push_str("{\n");
                         self.indent += 1;
@@ -430,13 +430,13 @@ impl Formatter {
             }
             ExprKind::FunctionCall { name, args } => {
                 let open = (expr.span.line, expr.span.column);
-                let close = self.call_closes.get(&open).copied();
-                let multiline = close
-                    .map(|close| self.has_comments_in_range(open, close))
-                    .unwrap_or(false);
+                let close = self
+                    .call_closes
+                    .get(&open)
+                    .copied()
+                    .filter(|&close| self.has_comments_in_range(open, close));
                 self.output.push_str(name);
-                if multiline {
-                    let close = close.unwrap();
+                if let Some(close) = close {
                     self.output.push_str("(\n");
                     self.indent += 1;
                     self.suppress_blank_lines += 1;
