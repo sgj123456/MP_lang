@@ -65,7 +65,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### completion
 
 - 关键字、builtin（来自 `shared::BUILTINS`）、变量/函数/结构体补全；支持调用参数上下文提示。
-- 光标位于行首/空白或 `.`/`:` 后时展示全部候选；否则按前缀过滤。
+- 光标位于行首/空白或 `.`/`:` 后时展示全部候选；当接收者是已知对象字面量/结构体构造器（含一层变量别名）绑定的变量时，`.`/`:` 后只补全其可点访问的字段名；否则按前缀过滤。
 - 收集变量时按源码位置过滤 `defined_before`，并递归 Block/If/While/Lambda。
 - 光标列先经 `utf16_column_to_char_index` 转换，兼容中文/emoji 源码。
 

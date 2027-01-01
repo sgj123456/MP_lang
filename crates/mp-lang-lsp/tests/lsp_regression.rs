@@ -650,3 +650,35 @@ fn goto_definition_falls_back_to_other_open_documents() {
     assert_eq!(location.uri.as_str(), "file:///b.mp");
     assert_eq!(location.range.start.line, 0);
 }
+
+#[test]
+fn completion_suggests_properties_after_dot() {
+    let completer = MpCompleter::new();
+
+    let source = "let o = {\"name\": 1, \"age\": 2};\no.";
+    let items = completer.complete(
+        source,
+        Position {
+            line: 1,
+            character: 2,
+        },
+    );
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, vec!["name", "age"]);
+
+    let source = "struct Point { x, y };\nlet p = Point(1, 2);\nlet q = p;\nq.";
+    let items = completer.complete(
+        source,
+        Position {
+            line: 3,
+            character: 2,
+        },
+    );
+    let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(labels, vec!["x", "y"]);
+    assert!(
+        items
+            .iter()
+            .all(|i| i.kind == Some(tower_lsp_server::ls_types::CompletionItemKind::FIELD))
+    );
+}

@@ -57,6 +57,24 @@ impl MpCompleter {
         // panics on non-ASCII source such as Chinese identifiers/comments.
         let before_cursor: String = current_line.chars().take(char_index).collect();
 
+        let trimmed = before_cursor.trim_end();
+        if trimmed.ends_with('.') || trimmed.ends_with(':') {
+            let receiver: String = trimmed[..trimmed.len() - 1]
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect::<String>()
+                .chars()
+                .rev()
+                .collect();
+            if !receiver.is_empty() {
+                let fields = self.get_property_completions(content, position, &receiver);
+                if !fields.is_empty() {
+                    return fields;
+                }
+            }
+        }
+
         let document = parse_document(content);
         if let Some(func_name) = self.find_enclosing_call(&document.tokens, position) {
             items.extend(self.get_function_argument_completions(&func_name));
@@ -226,6 +244,34 @@ impl MpCompleter {
             .collect()
     }
 
+    fn get_property_completions(
+        &self,
+        content: &str,
+        position: Position,
+        receiver: &str,
+    ) -> Vec<CompletionItem> {
+        let document = parse_document(content);
+        if !document.lexer_errors.is_empty() {
+            return Vec::new();
+        }
+        let mut structs: HashMap<String, Vec<String>> = HashMap::new();
+        collect_struct_fields(&document.ast, &mut structs);
+        let mut bindings: HashMap<String, Vec<String>> = HashMap::new();
+        collect_binding_fields(&document.ast, position, &structs, &mut bindings);
+        let Some(fields) = bindings.get(receiver) else {
+            return Vec::new();
+        };
+        fields
+            .iter()
+            .map(|field| CompletionItem {
+                label: field.clone(),
+                kind: Some(CompletionItemKind::FIELD),
+                detail: Some("field".to_string()),
+                ..Default::default()
+            })
+            .collect()
+    }
+
     fn get_function_argument_completions(&self, func_name: &str) -> Vec<CompletionItem> {
         let (label, detail) = match func_name {
             "print" => ("values", "Any values to print"),
@@ -347,6 +393,131 @@ fn collect_expr_variables(
         _ => {
             for child in expr.children() {
                 collect_expr_variables(child, position, variables);
+            }
+        }
+    }
+}
+
+fn is_identifier_text(text: &str) -> bool {
+    let mut chars = text.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_alphabetic() || first == '_') && chars.all(|c| c.is_alphanumeric() || c == '_')
+}
+
+fn collect_struct_fields(stmts: &[Stmt], structs: &mut HashMap<String, Vec<String>>) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Struct { name, fields, .. } => {
+                let names = fields.iter().map(|(field, _)| field.clone()).collect();
+                structs.entry(name.clone()).or_insert(names);
+                for (_, default) in fields {
+                    if let Some(expr) = default {
+                        collect_struct_fields_expr(expr, structs);
+                    }
+                }
+            }
+            StmtKind::Function { body, .. } => collect_struct_fields_expr(body, structs),
+            StmtKind::Let { value, .. } => collect_struct_fields_expr(value, structs),
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                collect_struct_fields_expr(expr, structs);
+            }
+            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+        }
+    }
+}
+
+fn collect_struct_fields_expr(expr: &Expr, structs: &mut HashMap<String, Vec<String>>) {
+    match &expr.kind {
+        ExprKind::Block(stmts) => collect_struct_fields(stmts, structs),
+        _ => {
+            for child in expr.children() {
+                collect_struct_fields_expr(child, structs);
+            }
+        }
+    }
+}
+
+fn infer_field_names(
+    value: &Expr,
+    structs: &HashMap<String, Vec<String>>,
+    bindings: &HashMap<String, Vec<String>>,
+) -> Option<Vec<String>> {
+    match &value.kind {
+        ExprKind::Parenthesized(inner) => infer_field_names(inner, structs, bindings),
+        ExprKind::Object(properties) => {
+            let fields: Vec<String> = properties
+                .iter()
+                .map(|(key, _)| key.clone())
+                .filter(|key| is_identifier_text(key))
+                .collect();
+            if fields.is_empty() {
+                None
+            } else {
+                Some(fields)
+            }
+        }
+        ExprKind::FunctionCall { name, .. } => structs.get(name).cloned(),
+        ExprKind::Variable(name) => bindings.get(name).cloned(),
+        _ => None,
+    }
+}
+
+fn collect_binding_fields(
+    stmts: &[Stmt],
+    position: Position,
+    structs: &HashMap<String, Vec<String>>,
+    bindings: &mut HashMap<String, Vec<String>>,
+) {
+    for stmt in stmts {
+        match &stmt.kind {
+            StmtKind::Let {
+                name,
+                name_span,
+                value,
+            } => {
+                collect_binding_fields_expr(value, position, structs, bindings);
+                if defined_before(*name_span, position)
+                    && let Some(fields) = infer_field_names(value, structs, bindings)
+                {
+                    bindings.insert(name.clone(), fields);
+                }
+            }
+            StmtKind::Function {
+                name_span, body, ..
+            } => {
+                let _ = name_span;
+                collect_binding_fields_expr(body, position, structs, bindings);
+            }
+            StmtKind::Struct { fields, .. } => {
+                for (_, default) in fields {
+                    if let Some(expr) = default {
+                        collect_binding_fields_expr(expr, position, structs, bindings);
+                    }
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                collect_binding_fields_expr(expr, position, structs, bindings);
+            }
+            StmtKind::Break | StmtKind::Continue | StmtKind::Return(None) => {}
+        }
+    }
+}
+
+fn collect_binding_fields_expr(
+    expr: &Expr,
+    position: Position,
+    structs: &HashMap<String, Vec<String>>,
+    bindings: &mut HashMap<String, Vec<String>>,
+) {
+    match &expr.kind {
+        ExprKind::Block(stmts) => {
+            collect_binding_fields(stmts, position, structs, bindings);
+        }
+        _ => {
+            for child in expr.children() {
+                collect_binding_fields_expr(child, position, structs, bindings);
             }
         }
     }
