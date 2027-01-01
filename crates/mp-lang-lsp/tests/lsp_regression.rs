@@ -2277,6 +2277,19 @@ fn module_signature_help_ignores_shadowed_alias() {
 }
 
 #[test]
+fn signature_help_ignores_shadowed_builtin_calls() {
+    let help = MpSignatureHelp::new();
+    let param = "fn f(print) {\n    print(\n}\n";
+    assert!(help.signature_help(param, Position::new(1, 10)).is_none());
+    let local = "let print = 1\nprint(";
+    assert!(help.signature_help(local, Position::new(1, 6)).is_none());
+    let plain = help
+        .signature_help("print(", Position::new(0, 6))
+        .expect("builtin signature");
+    assert_eq!(plain.signatures[0].label, "print(...values)");
+}
+
+#[test]
 fn module_member_rename_ignores_shadowed_reference_position() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_rename_shadow_pos_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

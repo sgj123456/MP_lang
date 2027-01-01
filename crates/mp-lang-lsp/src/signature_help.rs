@@ -73,7 +73,10 @@ impl MpSignatureHelp {
                         before_cursor[open_index - 2].kind,
                         TokenKind::Dot | TokenKind::Colon
                     );
-                if !is_member && let Some(spec) = builtin(name) {
+                if !is_member
+                    && !visible_local_bindings(&document.ast, position).contains(name)
+                    && let Some(spec) = builtin(name)
+                {
                     let label = spec
                         .doc
                         .split(" - ")
