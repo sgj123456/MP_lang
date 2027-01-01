@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
-    BUILTINS, builtin, infer_type_with_vars, parse_document, utf16_column_to_char_index,
+    BUILTINS, builtin, infer_type_with_vars, parse_document, resolve_import_path,
+    utf16_column_to_char_index,
 };
 use mp_lang::lexer::TokenKind;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -24,12 +25,23 @@ impl MpCompleter {
         Self {
             keywords: vec![
                 "let", "fn", "if", "else", "while", "return", "break", "continue", "true", "false",
-                "nil", "struct",
+                "nil", "struct", "import", "as",
             ],
         }
     }
 
     pub fn complete(&self, content: &str, position: Position) -> Vec<CompletionItem> {
+        self.complete_with_uri(content, position, None)
+    }
+
+    /// Like `complete`, but resolves module aliases from `import "path" as alias`
+    /// against the importing document's `file://` URI to suggest exported names.
+    pub fn complete_with_uri(
+        &self,
+        content: &str,
+        position: Position,
+        uri: Option<&str>,
+    ) -> Vec<CompletionItem> {
         let mut items = Vec::new();
         let lines: Vec<&str> = content.lines().collect();
 
@@ -68,7 +80,7 @@ impl MpCompleter {
                 .rev()
                 .collect();
             if !receiver.is_empty() {
-                let fields = self.get_property_completions(content, position, &receiver);
+                let fields = self.get_property_completions(content, position, &receiver, uri);
                 if !fields.is_empty() {
                     return fields;
                 }
@@ -188,6 +200,8 @@ impl MpCompleter {
                     "false" => "Boolean false",
                     "nil" => "Nil value",
                     "struct" => "Struct definition",
+                    "import" => "Import module",
+                    "as" => "Import alias",
                     _ => "Keyword",
                 };
                 CompletionItem {
@@ -249,6 +263,7 @@ impl MpCompleter {
         content: &str,
         position: Position,
         receiver: &str,
+        uri: Option<&str>,
     ) -> Vec<CompletionItem> {
         let document = parse_document(content);
         if !document.lexer_errors.is_empty() {
@@ -258,18 +273,31 @@ impl MpCompleter {
         collect_struct_fields(&document.ast, &mut structs);
         let mut bindings: HashMap<String, Vec<String>> = HashMap::new();
         collect_binding_fields(&document.ast, position, &structs, &mut bindings);
-        let Some(fields) = bindings.get(receiver) else {
+        if let Some(fields) = bindings.get(receiver) {
+            return fields
+                .iter()
+                .map(|field| CompletionItem {
+                    label: field.clone(),
+                    kind: Some(CompletionItemKind::FIELD),
+                    detail: Some("field".to_string()),
+                    ..Default::default()
+                })
+                .collect();
+        }
+        let Some(import_path) = find_import_path_for_alias(&document.ast, receiver) else {
             return Vec::new();
         };
-        fields
-            .iter()
-            .map(|field| CompletionItem {
-                label: field.clone(),
-                kind: Some(CompletionItemKind::FIELD),
-                detail: Some("field".to_string()),
-                ..Default::default()
-            })
-            .collect()
+        let Some(uri) = uri else {
+            return Vec::new();
+        };
+        let Some(resolved) = resolve_import_path(&import_path, uri) else {
+            return Vec::new();
+        };
+        let Ok(source) = std::fs::read_to_string(resolved) else {
+            return Vec::new();
+        };
+        let module_document = parse_document(&source);
+        module_export_completions(&module_document.ast)
     }
 
     fn get_function_argument_completions(&self, func_name: &str) -> Vec<CompletionItem> {
@@ -549,4 +577,80 @@ fn collect_binding_fields_expr(
             }
         }
     }
+}
+
+fn find_import_path_for_alias(ast: &[Stmt], alias: &str) -> Option<String> {
+    fn in_expr(expr: &Expr, alias: &str) -> Option<String> {
+        if let ExprKind::Block(stmts) = &expr.kind
+            && let Some(path) = find_import_path_for_alias(stmts, alias)
+        {
+            return Some(path);
+        }
+        expr.children()
+            .into_iter()
+            .find_map(|child| in_expr(child, alias))
+    }
+
+    for stmt in ast {
+        match &stmt.kind {
+            StmtKind::Import {
+                path, alias: name, ..
+            } if name == alias => {
+                return Some(path.clone());
+            }
+            StmtKind::Let { value, .. } => {
+                if let Some(path) = in_expr(value, alias) {
+                    return Some(path);
+                }
+            }
+            StmtKind::Function { body, .. } => {
+                if let Some(path) = in_expr(body, alias) {
+                    return Some(path);
+                }
+            }
+            StmtKind::Struct { fields, .. } => {
+                for (_, default) in fields {
+                    if let Some(expr) = default
+                        && let Some(path) = in_expr(expr, alias)
+                    {
+                        return Some(path);
+                    }
+                }
+            }
+            StmtKind::Expr(expr) | StmtKind::Result(expr) | StmtKind::Return(Some(expr)) => {
+                if let Some(path) = in_expr(expr, alias) {
+                    return Some(path);
+                }
+            }
+            StmtKind::Break
+            | StmtKind::Continue
+            | StmtKind::Return(None)
+            | StmtKind::Import { .. } => {}
+        }
+    }
+    None
+}
+
+fn module_export_completions(ast: &[Stmt]) -> Vec<CompletionItem> {
+    let mut seen = HashSet::new();
+    let mut items = Vec::new();
+    for stmt in ast {
+        let (name, kind) = match &stmt.kind {
+            StmtKind::Let { name, .. } => (name.clone(), CompletionItemKind::VARIABLE),
+            StmtKind::Function { name, .. } => (name.clone(), CompletionItemKind::FUNCTION),
+            StmtKind::Struct { name, .. } => (name.clone(), CompletionItemKind::CLASS),
+            StmtKind::Import { alias, .. } => (alias.clone(), CompletionItemKind::MODULE),
+            _ => continue,
+        };
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        items.push(CompletionItem {
+            label: name,
+            kind: Some(kind),
+            detail: Some("module export".to_string()),
+            ..Default::default()
+        });
+    }
+    items
 }

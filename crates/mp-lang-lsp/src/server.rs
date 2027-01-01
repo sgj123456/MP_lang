@@ -149,7 +149,9 @@ impl LanguageServer for MpLanguageServer {
         let docs = self.documents.read().await;
         let content = docs.get(&uri).map(|s| s.as_str()).unwrap_or("");
 
-        let items = self.completer.complete(content, position);
+        let items = self
+            .completer
+            .complete_with_uri(content, position, Some(&uri));
         Ok(Some(CompletionResponse::Array(items)))
     }
 

@@ -1107,3 +1107,26 @@ fn diagnostics_report_missing_import_paths_only_with_file_uri() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn completion_after_module_alias_suggests_module_exports() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_comp_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.mp"),
+        "let answer = 42\nfn greet(name) { return name }\nstruct Point { x = 0 }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nlib.";
+    let items = MpCompleter::new().complete_with_uri(content, Position::new(1, 4), Some(&uri));
+    let labels: Vec<_> = items.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["answer", "greet", "Point"]);
+    assert!(
+        items
+            .iter()
+            .all(|item| item.detail.as_deref() == Some("module export"))
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
