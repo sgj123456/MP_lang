@@ -351,3 +351,36 @@ fn lint_checks_relative_import_paths_for_files_but_not_stdin() {
     assert!(output.status.success(), "{stderr}");
     assert!(!stderr.contains("MP017"), "{stderr}");
 }
+
+#[test]
+fn lint_batch_shares_module_context_between_files() {
+    let dir = std::env::temp_dir().join(format!("mp_cli_lint_batch_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let lib = dir.join("lib.mp");
+    let main = dir.join("main.mp");
+    fs::write(&lib, "let version = \"1.0\"\n").unwrap();
+    fs::write(&main, "import \"lib.mp\" as lib\nlib.version\n").unwrap();
+
+    let lib_only = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--lint")
+        .arg(&lib)
+        .output()
+        .unwrap();
+    assert!(!lib_only.status.success());
+    assert!(
+        String::from_utf8_lossy(&lib_only.stderr).contains("MP016"),
+        "{lib_only:?}"
+    );
+
+    let batch = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--lint")
+        .arg(&main)
+        .arg(&lib)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&batch.stderr).to_string();
+    let ok = batch.status.success();
+    let _ = fs::remove_dir_all(&dir);
+    assert!(ok, "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+}

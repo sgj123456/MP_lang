@@ -163,7 +163,7 @@ fn run_lint(args: &[String]) -> ExitCode {
         eprintln!("Usage: mp --lint <file|->...");
         return ExitCode::FAILURE;
     }
-    let mut found = false;
+    let mut inputs: Vec<(String, Option<std::path::PathBuf>, String)> = Vec::new();
     for file in args {
         let source = if file == "-" {
             match std::io::read_to_string(std::io::stdin()) {
@@ -182,8 +182,17 @@ fn run_lint(args: &[String]) -> ExitCode {
                 }
             }
         };
-        let path = (file != "-").then(|| std::path::Path::new(file.as_str()));
-        for diagnostic in mp_lang_lsp::diagnostics::lint_source_with_path(&source, path) {
+        let path = (file != "-").then(|| std::path::PathBuf::from(file));
+        inputs.push((file.clone(), path, source));
+    }
+    let sources: Vec<(Option<&std::path::Path>, &str)> = inputs
+        .iter()
+        .map(|(_, path, source)| (path.as_deref(), source.as_str()))
+        .collect();
+    let results = mp_lang_lsp::diagnostics::lint_sources(&sources);
+    let mut found = false;
+    for ((file, _, source), diagnostics) in inputs.iter().zip(results) {
+        for diagnostic in diagnostics {
             found = true;
             let message = match diagnostic.code {
                 Some(code) => format!("[{code}] {}", diagnostic.message),
@@ -193,7 +202,7 @@ fn run_lint(args: &[String]) -> ExitCode {
                 "{}",
                 format_diagnostic_with_severity(
                     diagnostic.severity,
-                    &source,
+                    source,
                     file,
                     diagnostic.line,
                     diagnostic.column,

@@ -37,12 +37,39 @@ pub fn lint_source(content: &str) -> Vec<LintDiagnostic> {
 /// (for example the file being checked by `mp --lint`). `None` skips import
 /// path existence checks, as for stdin input.
 pub fn lint_source_with_path(content: &str, path: Option<&std::path::Path>) -> Vec<LintDiagnostic> {
-    let uri = path
-        .and_then(|path| std::fs::canonicalize(path).ok())
+    lint_sources(&[(path, content)])
+        .into_iter()
+        .next()
+        .unwrap_or_default()
+}
+
+/// Lint a batch of source files together. Files with paths are placed in a
+/// shared document map so importers can inform module export MP016 handling;
+/// entries with `None` paths (stdin) are linted without a base directory.
+pub fn lint_sources(sources: &[(Option<&std::path::Path>, &str)]) -> Vec<Vec<LintDiagnostic>> {
+    let mut documents = HashMap::new();
+    for (path, content) in sources {
+        if let Some(uri) = file_uri(*path) {
+            documents.insert(uri.to_string(), (*content).to_string());
+        }
+    }
+    sources
+        .iter()
+        .map(|(path, content)| {
+            let uri = file_uri(*path).map(|uri| uri.to_string());
+            let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri_and_documents(
+                content,
+                uri.as_deref(),
+                &documents,
+            );
+            to_lint_diagnostics(diagnostics)
+        })
+        .collect()
+}
+
+fn file_uri(path: Option<&std::path::Path>) -> Option<Uri> {
+    path.and_then(|path| std::fs::canonicalize(path).ok())
         .and_then(Uri::from_file_path)
-        .map(|uri| uri.to_string());
-    let (diagnostics, _) = MpDiagnostics::new().analyze_with_uri(content, uri.as_deref());
-    to_lint_diagnostics(diagnostics)
 }
 
 fn to_lint_diagnostics(diagnostics: Vec<Diagnostic>) -> Vec<LintDiagnostic> {
