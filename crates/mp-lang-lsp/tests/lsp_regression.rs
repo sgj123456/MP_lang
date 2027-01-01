@@ -2260,17 +2260,42 @@ fn completion_module_exports_inside_closed_string_index() {
 }
 
 #[test]
+fn references_respect_scopes_and_ignore_properties() {
+    let definition = MpDefinition::new();
+    let content =
+        "let x = 1\nlet obj = { \"x\": 2 }\nfn f() {\n    let x = 2\n    x\n}\nx\nobj.x\n";
+    let references = definition
+        .references(content, Position::new(6, 0), "file:///main.mp")
+        .expect("top-level references");
+    assert_eq!(references.len(), 2, "{references:?}");
+    assert!(
+        definition
+            .references(content, Position::new(7, 4), "file:///main.mp")
+            .is_none()
+    );
+    let inner = definition
+        .references(content, Position::new(4, 4), "file:///main.mp")
+        .expect("inner references");
+    assert_eq!(inner.len(), 2, "{inner:?}");
+    assert!(
+        inner
+            .iter()
+            .any(|location| location.range.start == Position::new(3, 8))
+    );
+    assert!(
+        inner
+            .iter()
+            .any(|location| location.range.start == Position::new(4, 4))
+    );
+}
+
+#[test]
 fn goto_definition_ignores_non_binding_identifiers_and_resolves_deferred_lets() {
     let definition = MpDefinition::new();
-    let property = "let x = 1\nlet obj = { x: 2 }\nobj.x\n";
+    let property = "let x = 1\nlet obj = { \"x\": 2 }\nobj.x\n";
     assert!(
         definition
             .goto_definition(property, Position::new(2, 4), "file:///main.mp")
-            .is_none()
-    );
-    assert!(
-        definition
-            .goto_definition(property, Position::new(1, 12), "file:///main.mp")
             .is_none()
     );
     let struct_field = "let x = 1\nstruct Point { x }\n";

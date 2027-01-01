@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
 
-use crate::modules::{module_member_at, module_member_occurrences};
+use crate::modules::module_member_at;
 use crate::rename::MpRename;
 use crate::shared::{
     find_import_path_for_alias_at, is_builtin_function, name_range, parse_document,
@@ -119,39 +119,7 @@ impl MpDefinition {
         position: Position,
         uri: &str,
     ) -> Option<Vec<Location>> {
-        let document = parse_document(content);
-        if !document.lexer_errors.is_empty() {
-            return None;
-        }
-        let tokens = &document.tokens;
-
-        let line = position.line as usize + 1;
-        let col = position.character as usize + 1;
-        let target_name = self.find_identifier_at(tokens, line, col)?;
-
-        if is_builtin_function(&target_name)
-            && !visible_local_bindings(&document.ast, position).contains(&target_name)
-        {
-            return None;
-        }
-
-        let uri = Uri::from_str(uri).ok()?;
-        let locations: Vec<Location> = tokens
-            .iter()
-            .filter_map(|token| match &token.kind {
-                TokenKind::Identifier(name) if name == &target_name => Some(Location {
-                    uri: uri.clone(),
-                    range: name_range(token.span, name),
-                }),
-                _ => None,
-            })
-            .collect();
-
-        if locations.is_empty() {
-            None
-        } else {
-            Some(locations)
-        }
+        self.references_workspace(content, position, uri, &HashMap::new())
     }
 
     /// Scope-aware references that also follow workspace-global top-level
@@ -163,12 +131,6 @@ impl MpDefinition {
         uri: &str,
         documents: &HashMap<String, String>,
     ) -> Option<Vec<Location>> {
-        if let Some((name, occurrences)) =
-            module_member_occurrences(content, position, uri, documents)
-        {
-            let locations = crate::modules::occurrence_locations(&name, occurrences);
-            return (!locations.is_empty()).then_some(locations);
-        }
         let (name, occurrences) =
             MpRename::new().workspace_occurrences(content, position, uri, documents)?;
         let locations: Vec<Location> = occurrences
