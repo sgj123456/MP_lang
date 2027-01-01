@@ -305,13 +305,13 @@ cargo build -p mp-lang-formatter -p mp-lang-lsp -p mp-cli
 
 MP includes full LSP implementation with:
 
-- **Autocompletion**: Intelligent code suggestions, including object/struct field completion and argument hints
-- **Hover**: Display type information and builtin documentation on hover
-- **Go to Definition / Find References**: Navigate definitions and usages locally or across open documents
+- **Autocompletion**: Intelligent code suggestions, including object/struct field completion, module export completion after `alias.`, and argument hints
+- **Hover**: Display type information, builtin documentation, and module import/member origins on hover
+- **Go to Definition / Find References**: Navigate definitions and usages locally or across open documents, including `import "path"` targets and module members across importers
 - **Rename**: Scope-aware symbol rename with cross-document workspace support
-- **Signature Help**: Parameter hints for functions, struct constructors and builtins
+- **Signature Help**: Parameter hints for functions, struct constructors, builtins and qualified module calls (`alias.func(`)
 - **Code Actions**: Quick fixes for unused variables (`_` prefix) and unreachable block statements
-- **Diagnostics**: Real-time static analysis (MP001–MP018), including unreachable code and unused variables
+- **Diagnostics**: Real-time static analysis (MP001–MP018), including unresolved imports, unknown module exports, unreachable code and unused variables; watched module changes revalidate open files
 - **Inlay Hints**: Show variable types inline
 - **Workspace Symbols**: Search across open files
 - **Code Formatting**: Automatic code styling for whole documents and selected ranges
