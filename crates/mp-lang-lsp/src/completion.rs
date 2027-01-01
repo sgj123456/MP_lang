@@ -598,7 +598,7 @@ fn collect_variables_in_stmts(
                     collect_expr_variables(value, position, variables, stmt_end, tolerant);
                 }
                 if defined_before(*name_span, position)
-                    && let_binding_visible_in_initializer(value, position)
+                    && (!within_stmt || let_binding_visible_in_initializer(value, position))
                 {
                     let var_type = infer_type_with_vars(value, &|n| variables.get(n).cloned());
                     variables.insert(name.clone(), var_type);
@@ -801,7 +801,7 @@ fn collect_binding_fields(
                     );
                 }
                 if defined_before(*name_span, position)
-                    && let_binding_visible_in_initializer(value, position)
+                    && (!within_stmt || let_binding_visible_in_initializer(value, position))
                     && let Some(fields) = infer_field_names(value, structs, bindings)
                 {
                     bindings.insert(name.clone(), fields);

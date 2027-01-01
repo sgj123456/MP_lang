@@ -595,7 +595,7 @@ fn collect_visible_in_stmts(
             } => {
                 collect_visible_in_expr(value, position, names, stmt_end, tolerant);
                 if defined_before(*name_span, position)
-                    && let_binding_visible_in_initializer(value, position)
+                    && (!within_stmt || let_binding_visible_in_initializer(value, position))
                 {
                     names.insert(name.clone());
                 }

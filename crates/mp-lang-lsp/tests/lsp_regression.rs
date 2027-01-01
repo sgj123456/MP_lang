@@ -2245,6 +2245,19 @@ fn initializer_expressions_do_not_shadow_their_own_binding() {
         help.signatures[0].label
     );
 
+    let same_line = "let len = 1; len\n";
+    let Some(tower_lsp_server::ls_types::Hover {
+        contents:
+            tower_lsp_server::ls_types::HoverContents::Scalar(
+                tower_lsp_server::ls_types::MarkedString::String(text),
+            ),
+        ..
+    }) = hover.hover(same_line, Position::new(0, 14))
+    else {
+        panic!("expected plain hover");
+    };
+    assert_eq!(text, "**len**");
+
     // Deferred closures can still reference the binding they initialize.
     let recursive = "let len = fn() { len() }\n";
     let Some(tower_lsp_server::ls_types::Hover {
