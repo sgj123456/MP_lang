@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 fn print_usage() {
     println!(
-        "MP Language {}\n\nUsage:\n  mp                 Start the interactive REPL\n  mp <file> [args...] Run an MP source file with args() values\n  mp --format <file> Format an MP source file (-f)\n  mp --version       Print version (-V)\n  mp --help          Print this help (-h)",
+        "MP Language {}\n\nUsage:\n  mp                              Start the interactive REPL\n  mp <file> [args...]             Run an MP source file with args() values\n  mp --format [-w|--inplace] <file|->  Format a file, rewrite in place, or read stdin (-f)\n  mp --version                    Print version (-V)\n  mp --help                       Print this help (-h)",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -27,26 +27,7 @@ fn main() -> ExitCode {
     if args.len() > 1 {
         match args[1].as_str() {
             "--format" | "-f" => {
-                if args.len() > 2 {
-                    let source = match fs::read_to_string(&args[2]) {
-                        Ok(source) => source,
-                        Err(error) => {
-                            eprintln!("error: {}: {error}", args[2]);
-                            return ExitCode::FAILURE;
-                        }
-                    };
-                    match format_code(&source) {
-                        Ok(formatted) => print!("{formatted}"),
-                        Err(error) => {
-                            eprintln!("Format error:\n{error}");
-                            return ExitCode::FAILURE;
-                        }
-                    }
-                } else {
-                    eprintln!("Usage: mp --format <file>");
-                    return ExitCode::FAILURE;
-                }
-                return ExitCode::SUCCESS;
+                return run_format(&args[2..]);
             }
             "--version" | "-V" => {
                 println!("mp {}", env!("CARGO_PKG_VERSION"));
@@ -77,6 +58,80 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_format(args: &[String]) -> ExitCode {
+    let mut inplace = false;
+    let mut file: Option<&str> = None;
+    let mut options_ended = false;
+    for arg in args {
+        if !options_ended {
+            match arg.as_str() {
+                "--" => {
+                    options_ended = true;
+                    continue;
+                }
+                "-w" | "--inplace" => {
+                    inplace = true;
+                    continue;
+                }
+                "-" => {}
+                option if option.starts_with('-') => {
+                    eprintln!(
+                        "error: unknown format option '{option}'\nTry 'mp --help' for usage."
+                    );
+                    return ExitCode::FAILURE;
+                }
+                _ => {}
+            }
+        }
+        if file.replace(arg.as_str()).is_some() {
+            eprintln!("Usage: mp --format [-w|--inplace] <file|->");
+            return ExitCode::FAILURE;
+        }
+    }
+    let Some(file) = file else {
+        eprintln!("Usage: mp --format [-w|--inplace] <file|->");
+        return ExitCode::FAILURE;
+    };
+    if inplace && file == "-" {
+        eprintln!("error: --inplace cannot be used with stdin");
+        return ExitCode::FAILURE;
+    }
+    let source = if file == "-" {
+        match std::io::read_to_string(std::io::stdin()) {
+            Ok(source) => source,
+            Err(error) => {
+                eprintln!("error: stdin: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        match fs::read_to_string(file) {
+            Ok(source) => source,
+            Err(error) => {
+                eprintln!("error: {file}: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
+    match format_code(&source) {
+        Ok(formatted) => {
+            if inplace {
+                if let Err(error) = fs::write(file, &formatted) {
+                    eprintln!("error: {file}: {error}");
+                    return ExitCode::FAILURE;
+                }
+            } else {
+                print!("{formatted}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("Format error:\n{error}");
             ExitCode::FAILURE
         }
     }

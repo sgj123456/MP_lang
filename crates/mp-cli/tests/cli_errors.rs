@@ -163,3 +163,52 @@ fn runtime_error_cli_output_includes_call_stack() {
         "{stderr}"
     );
 }
+
+#[test]
+fn format_rewrites_file_in_place() {
+    let path = temp_file("let x=1+2\nprint(x)\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--format")
+        .arg("--inplace")
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let formatted = fs::read_to_string(&path).unwrap();
+    let _ = fs::remove_file(&path);
+    assert_eq!(formatted, "let x = 1 + 2;\nprint(x)\n");
+}
+
+#[test]
+fn format_reads_stdin_and_rejects_inplace_stdin() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--format", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"fn add(a,b){return a+b}\nprint(add(1,2))\n")
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "fn add(a, b) {\n    return a + b\n}\nprint(add(1, 2))\n"
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--format", "-w", "-"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--inplace"));
+}
