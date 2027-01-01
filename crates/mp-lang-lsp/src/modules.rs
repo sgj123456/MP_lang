@@ -77,10 +77,11 @@ pub fn module_member_occurrences(
         }
     };
 
-    let module_document = parse_document(&module_source);
-    for token in &module_document.tokens {
-        if matches!(&token.kind, TokenKind::Identifier(name) if name == &member) {
-            push(&module_uri, token.span);
+    if let Some(spans) =
+        crate::rename::MpRename::new().document_binding_occurrences(&module_source, &member)
+    {
+        for span in spans {
+            push(&module_uri, span);
         }
     }
 

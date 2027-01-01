@@ -1424,3 +1424,42 @@ fn module_member_references_ignore_nested_property_with_alias_name() {
     let _ = module_path;
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_member_rename_ignores_shadowed_locals_in_module() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_shadow_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(
+        &module_path,
+        "fn greet() { return 1 }\nfn other() {\n    let greet = 2\n    return greet\n}\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(module_path.canonicalize().unwrap()).unwrap();
+    let main_content = "import \"lib.mp\" as lib\nlib.greet()";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), main_content.to_string());
+
+    let locations = MpDefinition::new()
+        .references_workspace(main_content, Position::new(1, 4), &main_uri, &docs)
+        .expect("module references");
+    let module_refs = locations.iter().filter(|loc| loc.uri == module_uri).count();
+    assert_eq!(module_refs, 1, "{locations:?}");
+
+    let edit = MpRename::new()
+        .rename_workspace(
+            main_content,
+            Position::new(1, 4),
+            "welcome",
+            &main_uri,
+            &docs,
+        )
+        .expect("module rename");
+    let changes = edit.changes.unwrap();
+    let module_edits = &changes[&module_uri];
+    assert_eq!(module_edits.len(), 1, "{module_edits:?}");
+    assert_eq!(module_edits[0].range.start.line, 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

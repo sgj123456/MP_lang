@@ -12,6 +12,7 @@ struct Binding {
     name: String,
     renameable: bool,
     global: bool,
+    top_level: bool,
     occurrences: Vec<Span>,
 }
 
@@ -100,6 +101,17 @@ impl MpRename {
             changes: Some(changes),
             ..Default::default()
         })
+    }
+
+    /// Occurrences of the top-level binding named `name` within a single
+    /// document, respecting local shadowing. Used to rename module exports.
+    pub fn document_binding_occurrences(&self, content: &str, name: &str) -> Option<Vec<Span>> {
+        let index = build_index(content)?;
+        index
+            .bindings
+            .iter()
+            .find(|binding| binding.top_level && binding.renameable && binding.name == name)
+            .map(|binding| binding.occurrences.clone())
     }
 
     pub fn prepare_rename_workspace(
@@ -377,6 +389,7 @@ impl<'a> IndexBuilder<'a> {
             name: name.to_string(),
             renameable,
             global,
+            top_level: self.scopes.len() == 1,
             occurrences: if renameable { vec![span] } else { Vec::new() },
         });
         if renameable {
