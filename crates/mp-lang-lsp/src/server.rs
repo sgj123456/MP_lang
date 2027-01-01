@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tower_lsp_server::jsonrpc::Result;
@@ -20,6 +21,7 @@ use crate::symbols::MpSymbols;
 pub struct MpLanguageServer {
     client: Client,
     documents: Arc<RwLock<HashMap<String, String>>>,
+    workspace_roots: Arc<RwLock<Vec<PathBuf>>>,
     completer: MpCompleter,
     diagnostics: MpDiagnostics,
     hover: MpHover,
@@ -37,6 +39,7 @@ impl MpLanguageServer {
         Self {
             client,
             documents: Arc::new(RwLock::new(HashMap::new())),
+            workspace_roots: Arc::new(RwLock::new(Vec::new())),
             completer: MpCompleter::new(),
             diagnostics: MpDiagnostics::new(),
             hover: MpHover::new(),
@@ -52,7 +55,23 @@ impl MpLanguageServer {
 }
 
 impl LanguageServer for MpLanguageServer {
-    async fn initialize(&self, _params: InitializeParams) -> Result<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+        let mut roots = Vec::new();
+        if let Some(folders) = params.workspace_folders {
+            for folder in folders {
+                if let Some(path) = folder.uri.to_file_path() {
+                    roots.push(path.into_owned());
+                }
+            }
+        }
+        #[allow(deprecated)]
+        if roots.is_empty()
+            && let Some(root_uri) = params.root_uri
+            && let Some(path) = root_uri.to_file_path()
+        {
+            roots.push(path.into_owned());
+        }
+        *self.workspace_roots.write().await = roots;
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
@@ -212,7 +231,10 @@ impl LanguageServer for MpLanguageServer {
         params: WorkspaceSymbolParams,
     ) -> Result<Option<WorkspaceSymbolResponse>> {
         let docs = self.documents.read().await;
-        let items = self.symbols.workspace_symbols(&docs, &params.query);
+        let roots = self.workspace_roots.read().await;
+        let items = self
+            .symbols
+            .workspace_symbols_in_roots(&docs, &roots, &params.query);
         Ok(Some(WorkspaceSymbolResponse::Flat(items)))
     }
 

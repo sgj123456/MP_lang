@@ -95,7 +95,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 ### symbols
 
 - 提取顶层函数、变量、结构体 `DocumentSymbol`，范围基于 `name_range`；变量根据表达式推断 FUNCTION/ARRAY/OBJECT 等类型；Lambda/Call 识别为函数类型。
-- `workspace_symbols` 汇总所有打开文档的符号为 `SymbolInformation`，支持大小写不敏感的子串查询，按名称与 URI 排序。
+- `workspace_symbols` 汇总所有打开文档的符号为 `SymbolInformation`（`workspace_symbols_in_roots` 还会扫描初始化时 `workspace_folders`/`root_uri` 根目录下的 `.mp` 文件，跳过符号链接、隐藏目录、`target` 与 `node_modules`，最多 1000 个文件；同一路径的打开文档未保存内容优先于磁盘内容），支持大小写不敏感的子串查询，按名称、URI 与行号排序。
 
 ### signature_help
 
@@ -123,7 +123,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `did_change` 按顺序应用增量或全量内容变更（UTF-16 范围换算为字节偏移），`did_close` 清理诊断并解析 URI。
 - `formatting` 声明 `documentFormattingProvider`，调用 `MpFormatting::document_formatting`。
 - `range_formatting` 声明 `documentRangeFormattingProvider`：按行范围截取完整行，剥离公共缩进后由 `mp_lang_formatter::format_code` 格式化并恢复缩进；选区无法独立解析时返回空结果，不产生破坏性编辑。
-- 实现 `workspace/symbol`（trait 方法名 `symbol`）跨所有打开的文档搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
+- 实现 `workspace/symbol`（trait 方法名 `symbol`），跨所有打开的文档及工作区根目录下的 `.mp` 文件搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
 
 ## 5. 与核心库的一致性清单
 

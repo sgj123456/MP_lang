@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use crate::shared::{name_range, parse_document};
@@ -138,36 +139,82 @@ impl MpSymbols {
         documents: &HashMap<String, String>,
         query: &str,
     ) -> Vec<SymbolInformation> {
+        self.workspace_symbols_in_roots(documents, &[], query)
+    }
+
+    /// Like `workspace_symbols`, but also scans `.mp` files on disk under the
+    /// workspace `roots`. Open documents take precedence over file contents.
+    pub fn workspace_symbols_in_roots(
+        &self,
+        documents: &HashMap<String, String>,
+        roots: &[PathBuf],
+        query: &str,
+    ) -> Vec<SymbolInformation> {
         let query = query.to_lowercase();
         let mut result = Vec::new();
+        let mut open_paths = HashSet::new();
         for (uri_text, content) in documents {
             let Ok(uri) = Uri::from_str(uri_text) else {
                 continue;
             };
-            for symbol in self.symbols(content) {
-                if !query.is_empty() && !symbol.name.to_lowercase().contains(&query) {
-                    continue;
-                }
-                #[allow(deprecated)]
-                result.push(SymbolInformation {
-                    name: symbol.name,
-                    kind: symbol.kind,
-                    tags: symbol.tags,
-                    deprecated: symbol.deprecated,
-                    location: Location {
-                        uri: uri.clone(),
-                        range: symbol.range,
-                    },
-                    container_name: symbol.detail,
-                });
+            if let Some(path) = uri.to_file_path()
+                && let Ok(canonical) = path.canonicalize()
+            {
+                open_paths.insert(canonical);
             }
+            self.push_symbols(&mut result, &uri, content, &query);
+        }
+        for path in collect_workspace_mp_files(roots) {
+            if open_paths.contains(&path) {
+                continue;
+            }
+            let Some(uri) = Uri::from_file_path(&path) else {
+                continue;
+            };
+            let Ok(content) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            self.push_symbols(&mut result, &uri, &content, &query);
         }
         result.sort_by(|a, b| {
             a.name
                 .cmp(&b.name)
                 .then_with(|| a.location.uri.as_str().cmp(b.location.uri.as_str()))
+                .then_with(|| {
+                    a.location
+                        .range
+                        .start
+                        .line
+                        .cmp(&b.location.range.start.line)
+                })
         });
         result
+    }
+
+    fn push_symbols(
+        &self,
+        result: &mut Vec<SymbolInformation>,
+        uri: &Uri,
+        content: &str,
+        query: &str,
+    ) {
+        for symbol in self.symbols(content) {
+            if !query.is_empty() && !symbol.name.to_lowercase().contains(query) {
+                continue;
+            }
+            #[allow(deprecated)]
+            result.push(SymbolInformation {
+                name: symbol.name,
+                kind: symbol.kind,
+                tags: symbol.tags,
+                deprecated: symbol.deprecated,
+                location: Location {
+                    uri: uri.clone(),
+                    range: symbol.range,
+                },
+                container_name: symbol.detail,
+            });
+        }
     }
 
     fn infer_variable_kind(&self, expr: &Expr) -> SymbolKind {
@@ -183,4 +230,52 @@ impl MpSymbols {
             _ => SymbolKind::VARIABLE,
         }
     }
+}
+
+const MAX_WORKSPACE_FILES: usize = 1000;
+
+fn collect_workspace_mp_files(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    let mut stack: Vec<PathBuf> = roots.to_vec();
+    while let Some(dir) = stack.pop() {
+        if files.len() >= MAX_WORKSPACE_FILES {
+            break;
+        }
+        let Ok(canonical) = dir.canonicalize() else {
+            continue;
+        };
+        if !canonical.is_dir() || !seen_dirs.insert(canonical.clone()) {
+            continue;
+        }
+        let entries = std::fs::read_dir(&canonical).ok();
+        let Some(entries) = entries else {
+            continue;
+        };
+        for entry in entries.filter_map(|entry| entry.ok()) {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                if name.starts_with('.') || matches!(name, "target" | "node_modules") {
+                    continue;
+                }
+                stack.push(entry.path());
+            } else if file_type.is_file() && name.ends_with(".mp") {
+                files.push(entry.path());
+                if files.len() >= MAX_WORKSPACE_FILES {
+                    break;
+                }
+            }
+        }
+    }
+    files.sort();
+    files
 }

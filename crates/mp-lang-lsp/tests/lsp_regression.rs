@@ -5,7 +5,7 @@ use mp_lang_lsp::{
 };
 use tower_lsp_server::ls_types::{
     CompletionTextEdit, DocumentChangeOperation, DocumentChanges, NumberOrString, Position,
-    ResourceOp, Uri,
+    ResourceOp, SymbolKind, Uri,
 };
 
 #[test]
@@ -1895,5 +1895,37 @@ fn code_action_fixes_misspelled_module_export_in_string_index() {
     assert_eq!(edits[0].new_text, "\"greet\"");
     assert_eq!(edits[0].range.start, Position::new(1, 12));
     assert_eq!(edits[0].range.end, Position::new(1, 18));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn workspace_symbols_scan_disk_files_and_prefer_open_documents() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_ws_symbols_{}", std::process::id()));
+    let nested = dir.join("src");
+    let ignored = dir.join("target");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::create_dir_all(&ignored).unwrap();
+    std::fs::write(nested.join("lib.mp"), "let fresh = 1\nlet keep = 2\n").unwrap();
+    std::fs::write(dir.join("main.mp"), "fn stale() { return 1 }\n").unwrap();
+    std::fs::write(ignored.join("ignored.mp"), "let ignored = 1\n").unwrap();
+    let lib_uri = Uri::from_file_path(nested.join("lib.mp").canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(
+        lib_uri.clone(),
+        "let keep = 2\nfn fresh() { return 1 }\n".to_string(),
+    );
+    let root = dir.canonicalize().unwrap();
+    let all = MpSymbols::new().workspace_symbols_in_roots(&docs, std::slice::from_ref(&root), "");
+    let names: Vec<_> = all.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert_eq!(names, vec!["fresh", "keep", "stale"], "{all:?}");
+    let fresh = all.iter().find(|symbol| symbol.name == "fresh").unwrap();
+    assert_eq!(fresh.kind, SymbolKind::FUNCTION);
+    assert_eq!(fresh.location.uri.to_string(), lib_uri);
+
+    let query = MpSymbols::new().workspace_symbols_in_roots(&docs, &[root], "FRESH");
+    assert_eq!(query.len(), 1);
+    assert_eq!(query[0].name, "fresh");
     std::fs::remove_dir_all(&dir).unwrap();
 }
