@@ -9,7 +9,7 @@
 
 ## 2. 解析缓存（`shared::parse_document`）
 
-- 使用内容 hash 缓存最近 32 份 `Arc<ParsedDocument>`，包含 `tokens`、`lexer_errors`、`ast`、`parser_errors`。
+- 以完整内容字符串为键做有界 LRU 缓存（上限 32 份），避免哈希碰撞与满时清空抖动；缓存 `Arc<ParsedDocument>`（包含 `tokens`、`lexer_errors`、`ast`、`parser_errors`）。
 - `diagnostics`、`inlay_hint`、`completion`、`definition`、`hover`、`symbols` 都通过它取解析结果，避免同一文档重复词法/语法分析。
 - `ParserError` 已从 `mp_lang::parser` 重新导出，缓存可直接保存错误列表。
 

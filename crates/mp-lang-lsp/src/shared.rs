@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use tower_lsp_server::ls_types::{Position, Range};
@@ -296,28 +295,56 @@ pub struct ParsedDocument {
 
 const DOCUMENT_CACHE_LIMIT: usize = 32;
 
-fn document_cache() -> &'static Mutex<HashMap<u64, Arc<ParsedDocument>>> {
-    static CACHE: OnceLock<Mutex<HashMap<u64, Arc<ParsedDocument>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct ParseCache {
+    entries: HashMap<String, Arc<ParsedDocument>>,
+    order: VecDeque<String>,
 }
 
-fn content_key(content: &str) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    content.hash(&mut hasher);
-    hasher.finish()
+impl ParseCache {
+    fn get(&mut self, content: &str) -> Option<Arc<ParsedDocument>> {
+        let document = self.entries.get(content).cloned()?;
+        if let Some(index) = self.order.iter().position(|key| key == content)
+            && let Some(key) = self.order.remove(index)
+        {
+            self.order.push_back(key);
+        }
+        Some(document)
+    }
+
+    fn insert(&mut self, content: &str, document: Arc<ParsedDocument>) {
+        if self.entries.contains_key(content) {
+            if let Some(index) = self.order.iter().position(|key| key == content) {
+                self.order.remove(index);
+            }
+        } else if self.entries.len() >= DOCUMENT_CACHE_LIMIT
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.entries.remove(&oldest);
+        }
+        self.entries
+            .insert(content.to_string(), Arc::clone(&document));
+        self.order.push_back(content.to_string());
+    }
+}
+
+fn document_cache() -> &'static Mutex<ParseCache> {
+    static CACHE: OnceLock<Mutex<ParseCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ParseCache::default()))
 }
 
 /// Parse `content` once and cache the tokens/AST/errors for reuse. LSP
 /// requests call this repeatedly for the same document, so parsing must not be
 /// duplicated between diagnostics, hover, completion, symbols and inlay hints.
+/// The cache is keyed by full content (no hash collisions) and evicts the
+/// least recently used entry once `DOCUMENT_CACHE_LIMIT` documents are held.
 pub fn parse_document(content: &str) -> Arc<ParsedDocument> {
-    let key = content_key(content);
     if let Some(doc) = document_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
+        .get(content)
     {
-        return Arc::clone(doc);
+        return doc;
     }
 
     let (tokens, lexer_errors) = tokenize_with_errors(content);
@@ -329,11 +356,10 @@ pub fn parse_document(content: &str) -> Arc<ParsedDocument> {
         parser_errors,
     });
 
-    let mut cache = document_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if cache.len() >= DOCUMENT_CACHE_LIMIT {
-        cache.clear();
-    }
-    cache.insert(key, Arc::clone(&document));
+    document_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(content, Arc::clone(&document));
     document
 }
 
@@ -348,4 +374,38 @@ pub fn utf16_column_to_char_index(line: &str, utf16_column: u32) -> usize {
         units += ch.len_utf16() as u32;
     }
     line.chars().count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_cache_reuses_entries_and_evicts_least_recently_used() {
+        {
+            let mut cache = document_cache().lock().unwrap();
+            cache.entries.clear();
+            cache.order.clear();
+        }
+        let first = parse_document("let first = 1;");
+        for index in 0..DOCUMENT_CACHE_LIMIT - 1 {
+            let content = format!("let x{index} = {index};");
+            let _ = parse_document(&content);
+        }
+        assert!(Arc::ptr_eq(&first, &parse_document("let first = 1;")));
+        assert_eq!(
+            document_cache().lock().unwrap().entries.len(),
+            DOCUMENT_CACHE_LIMIT
+        );
+        // "let first = 1;" was touched recently, so the oldest untouched entry
+        // is evicted rather than clearing the whole cache.
+        let extra = parse_document("let extra = 42;");
+        let cache = document_cache().lock().unwrap();
+        assert_eq!(cache.entries.len(), DOCUMENT_CACHE_LIMIT);
+        assert!(cache.entries.contains_key("let x1 = 1;"));
+        assert!(!cache.entries.contains_key("let x0 = 0;"));
+        drop(cache);
+        assert!(Arc::ptr_eq(&extra, &parse_document("let extra = 42;")));
+        assert!(Arc::ptr_eq(&first, &parse_document("let first = 1;")));
+    }
 }
