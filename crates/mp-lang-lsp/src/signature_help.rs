@@ -95,19 +95,27 @@ impl MpSignatureHelp {
                     });
                 }
                 let receiver = if is_member {
+                    if open_index >= 4
+                        && matches!(
+                            before_cursor[open_index - 4].kind,
+                            TokenKind::Dot | TokenKind::Colon
+                        )
+                    {
+                        return None;
+                    }
                     match &before_cursor[open_index - 3].kind {
                         TokenKind::Identifier(receiver)
                             if !visible_local_bindings(&document.ast, position)
                                 .contains(receiver) =>
                         {
-                            Some(receiver.as_str())
+                            Some(receiver.to_string())
                         }
-                        _ => None,
+                        _ => return None,
                     }
                 } else {
                     None
                 };
-                (name.clone(), receiver.map(str::to_string), false)
+                (name.clone(), receiver, false)
             }
             TokenKind::RightBracket => {
                 let bracket_index = open_index.checked_sub(1)?;

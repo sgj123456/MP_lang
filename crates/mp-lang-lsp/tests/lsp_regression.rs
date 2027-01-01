@@ -2299,6 +2299,17 @@ fn module_signature_help_ignores_shadowed_alias() {
         .signature_help_with_uri(content, Position::new(4, 18), Some(&uri))
         .expect("module signature");
     assert_eq!(module_help.signatures[0].label, "lib.greet(a, b)");
+
+    let nested = "import \"lib.mp\" as lib\nlet obj = { \"lib\": 1 }\nobj.lib.greet(\n";
+    assert!(
+        help.signature_help_with_uri(nested, Position::new(2, 14), Some(&uri))
+            .is_none()
+    );
+    let global = "fn greet(a) { return a }\nfn f(lib) {\n    lib.greet(\n}\n";
+    assert!(
+        help.signature_help_with_uri(global, Position::new(2, 14), Some(&uri))
+            .is_none()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
