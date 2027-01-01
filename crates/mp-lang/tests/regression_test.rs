@@ -450,3 +450,55 @@ fn runtime_errors_track_expression_span_and_call_stack() {
     assert_eq!(arity.call_stack().len(), 1);
     assert_eq!(arity.call_stack()[0].function, "f");
 }
+
+#[test]
+fn recursion_and_recursive_struct_limits_are_safe_on_two_megabyte_stack() {
+    std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            assert_eq!(
+                eval_source(
+                    "fn f(n) { if n == 0 { return 0 } else { return 1 + f(n - 1) } }; f(127)"
+                )
+                .unwrap(),
+                int(127)
+            );
+            let error = eval_source(
+                "fn f(n) { if n == 0 { return 0 } else { return 1 + f(n - 1) } }; f(128)",
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("Maximum call depth"), "{error}");
+            let struct_error = eval_source("struct S { x = S() }; S()").unwrap_err();
+            assert!(
+                struct_error
+                    .to_string()
+                    .contains("Maximum struct construction depth"),
+                "{struct_error}"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn interpreter_loop_and_call_workload_stays_fast() {
+    let start = std::time::Instant::now();
+    assert_eq!(
+        eval_source("let i = 0; let sum = 0; while i < 20000 { sum = sum + i; i = i + 1 }; sum")
+            .unwrap(),
+        int(199990000)
+    );
+    assert_eq!(
+        eval_source(
+            "fn add(a, b) { return a + b }; let i = 0; let total = 0; while i < 5000 { total = add(total, i); i = i + 1 }; total"
+        )
+        .unwrap(),
+        int(12497500)
+    );
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(10),
+        "workload took too long: {elapsed:?}"
+    );
+}

@@ -75,7 +75,7 @@ CI 配置位于 `.github/workflows/ci.yml`，会在 push / pull request 时执�
 ## 6. 常见坑
 
 - **测试工作目录**：crate 级测试工作目录在 `crates/<name>`，访问根目录 `examples/` 需基于 `env!("CARGO_MANIFEST_DIR")` 计算。
-- **递归上限**：不要盲目提高 `MAX_CALL_DEPTH`；调试模式栈帧较大，测试默认线程 2MB 栈。改动求值器结构后可用 `fn f(n) { return f(n) }; f(0)` 实测。
+- **递归上限**：不要盲目提高 `MAX_CALL_DEPTH`；调试模式栈帧较大，测试默认线程 2MB 栈。改动求值器结构后可用 `fn f(n) { return f(n) }; f(0)` 实测；`regression_test` 中包含 2MB 栈下深度递归、结构体递归限制与循环/调用性能回归测试。
 - **循环内函数调用**：`UserFunction::call` 需保存并重置 `loop_depth`，避免调用者循环捕获函数体内的 `break`。
 - **结构体默认值**：不要改回创建时求值/深拷贝；默认值是 `Expr`，实例化时在定义闭包中执行。
 - **对象顺序**：保持 `ObjectData` 的插入顺序和 `iter()` 用法，测试会断言打印顺序。
