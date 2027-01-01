@@ -131,7 +131,9 @@ impl MpCompleter {
         }
 
         let document = parse_document(content);
-        if let Some(func_name) = self.find_enclosing_call(&document.tokens, position) {
+        if let Some(func_name) = self.find_enclosing_call(&document.tokens, position)
+            && !visible_local_bindings(&document.ast, position).contains(&func_name)
+        {
             items.extend(self.get_function_argument_completions(&func_name));
         }
 
@@ -213,6 +215,11 @@ impl MpCompleter {
                         if idx > 0
                             && let TokenKind::Identifier(name) = &before[idx - 1].kind
                         {
+                            if idx > 1
+                                && matches!(before[idx - 2].kind, TokenKind::Dot | TokenKind::Colon)
+                            {
+                                return None;
+                            }
                             return Some(name.clone());
                         }
                         return None;

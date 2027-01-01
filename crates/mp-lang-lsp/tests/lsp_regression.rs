@@ -2257,6 +2257,34 @@ fn goto_definition_resolves_locals_shadowing_builtins() {
             .goto_definition("print(1)", Position::new(0, 2), "file:///main.mp")
             .is_none()
     );
+    let references = definition
+        .references(top, Position::new(1, 2), "file:///main.mp")
+        .expect("shadowed references");
+    assert_eq!(references.len(), 2, "{references:?}");
+}
+
+#[test]
+fn argument_hints_ignore_shadowed_and_qualified_builtins() {
+    let completer = MpCompleter::new();
+    let plain = completer.complete("map(", Position::new(0, 4));
+    assert!(
+        plain
+            .iter()
+            .any(|item| item.detail.as_deref() == Some("Array and callback function")),
+        "{plain:?}"
+    );
+    let shadowed = completer.complete("let map = 1\nmap(", Position::new(1, 4));
+    assert!(
+        shadowed
+            .iter()
+            .all(|item| { item.detail.as_deref() != Some("Array and callback function") })
+    );
+    let qualified = completer.complete("lib.map(", Position::new(0, 8));
+    assert!(
+        qualified
+            .iter()
+            .all(|item| { item.detail.as_deref() != Some("Array and callback function") })
+    );
 }
 
 #[test]
