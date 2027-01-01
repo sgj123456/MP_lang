@@ -475,6 +475,16 @@ struct StructInfo {
     required: usize,
 }
 
+/// Positional constructor arguments fill fields in declaration order, so a
+/// call must supply enough arguments to cover every field without a default,
+/// including any required field that follows an optional field.
+fn min_struct_args(fields: &[(String, Option<Expr>)]) -> usize {
+    fields
+        .iter()
+        .rposition(|(_, default)| default.is_none())
+        .map_or(0, |index| index + 1)
+}
+
 #[derive(Clone)]
 enum CallableInfo {
     Function(FunctionInfo),
@@ -681,10 +691,7 @@ impl StaticAnalyzer {
                             format!("Struct '{name}' is already defined"),
                         ));
                     } else {
-                        let required = fields
-                            .iter()
-                            .filter(|(_, default)| default.is_none())
-                            .count();
+                        let required = min_struct_args(fields);
                         self.decl_callables[0].insert(
                             name.clone(),
                             CallableInfo::Struct(StructInfo {
@@ -821,10 +828,7 @@ impl StaticAnalyzer {
                             format!("Struct '{name}' is already defined"),
                         ));
                     }
-                    let required = fields
-                        .iter()
-                        .filter(|(_, default)| default.is_none())
-                        .count();
+                    let required = min_struct_args(fields);
                     self.add_decl_callable(
                         name,
                         CallableInfo::Struct(StructInfo {
@@ -1111,10 +1115,7 @@ impl StaticAnalyzer {
                 fields,
             } => {
                 if self.scopes.len() > 1 {
-                    let required = fields
-                        .iter()
-                        .filter(|(_, default)| default.is_none())
-                        .count();
+                    let required = min_struct_args(fields);
                     self.add_usage_callable(
                         name,
                         CallableInfo::Struct(StructInfo {

@@ -203,6 +203,23 @@ fn struct_missing_required_field_is_error() {
     );
 }
 
+#[test]
+fn struct_mp014_accounts_for_required_field_after_default() {
+    let diagnostics = MpDiagnostics::new();
+    let (items, _) = diagnostics.analyze("struct S { a = 1, b }; S(2);");
+    let mp014 = items
+        .iter()
+        .find(|d| d.code == Some(NumberOrString::String("MP014".to_string())));
+    assert!(mp014.is_some(), "{items:?}");
+    let (items, _) = diagnostics.analyze("struct S { a = 1, b }; S(2, 3);");
+    assert!(
+        items
+            .iter()
+            .all(|d| d.code != Some(NumberOrString::String("MP014".to_string()))),
+        "{items:?}"
+    );
+}
+
 fn diagnostic_codes(
     content: &str,
 ) -> Vec<(String, tower_lsp_server::ls_types::DiagnosticSeverity)> {
