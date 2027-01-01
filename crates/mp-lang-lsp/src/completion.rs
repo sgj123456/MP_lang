@@ -85,6 +85,21 @@ impl MpCompleter {
             return self.get_import_path_completions(prefix, replace_start, position, uri);
         }
 
+        if let Some((receiver, prefix, replace_start)) = module_index_prefix(&before_cursor)
+            && let Some(items) = self.get_module_index_completions(
+                content,
+                char_index,
+                position,
+                receiver,
+                prefix,
+                replace_start,
+                uri,
+                documents,
+            )
+        {
+            return items;
+        }
+
         let trimmed = before_cursor.trim_end();
         if trimmed.ends_with('.') || trimmed.ends_with(':') {
             let receiver: String = trimmed[..trimmed.len() - 1]
@@ -401,6 +416,58 @@ impl MpCompleter {
                 }
             })
             .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn get_module_index_completions(
+        &self,
+        content: &str,
+        char_index: usize,
+        position: Position,
+        receiver: &str,
+        prefix: &str,
+        replace_start: u32,
+        uri: Option<&str>,
+        documents: &HashMap<String, String>,
+    ) -> Option<Vec<CompletionItem>> {
+        let mut lines: Vec<String> = content.split('\n').map(String::from).collect();
+        let source_line = lines.get(position.line as usize)?;
+        let after_cursor: String = source_line.chars().skip(char_index).collect();
+        let before_cursor: String = source_line.chars().take(char_index).collect();
+        lines[position.line as usize] = format!("{before_cursor}\"]{after_cursor}");
+        let repaired = lines.join("\n");
+        let document = parse_document(&repaired);
+        if !document.lexer_errors.is_empty() {
+            return None;
+        }
+        if visible_local_bindings(&document.ast, position).contains(receiver) {
+            return None;
+        }
+        let import_path = find_import_path_for_alias(&document.ast, receiver)?;
+        let uri = uri?;
+        let resolved = resolve_import_path(&import_path, uri)?;
+        let module_uri = Uri::from_file_path(&resolved).map(|module_uri| module_uri.to_string());
+        let source = module_uri
+            .as_deref()
+            .and_then(|module_uri| documents.get(module_uri).cloned())
+            .or_else(|| std::fs::read_to_string(&resolved).ok())?;
+        let module_document = parse_document(&source);
+        let range = Range::new(Position::new(position.line, replace_start), position);
+        let items = module_export_completions(&module_document.ast)
+            .into_iter()
+            .filter(|item| item.label.starts_with(prefix))
+            .map(|mut item| {
+                item.text_edit = Some(
+                    TextEdit {
+                        range,
+                        new_text: item.label.clone(),
+                    }
+                    .into(),
+                );
+                item
+            })
+            .collect();
+        Some(items)
     }
 
     fn get_function_argument_completions(&self, func_name: &str) -> Vec<CompletionItem> {
@@ -732,4 +799,33 @@ fn import_path_prefix(before_cursor: &str) -> Option<(&str, u32)> {
     let prefix_start = before_cursor.len() - after_quote.len();
     let replace_start = before_cursor[..prefix_start].encode_utf16().count() as u32;
     Some((after_quote, replace_start))
+}
+
+fn module_index_prefix(before_cursor: &str) -> Option<(&str, &str, u32)> {
+    let bracket = before_cursor.rfind("[\"")?;
+    let after = &before_cursor[bracket + 2..];
+    if after.contains('"') || after.contains(']') {
+        return None;
+    }
+    let receiver_end = before_cursor[..bracket].trim_end();
+    let receiver_start = receiver_end
+        .char_indices()
+        .rev()
+        .find(|(_, c)| !(c.is_alphanumeric() || *c == '_'))
+        .map(|(index, c)| index + c.len_utf8())
+        .unwrap_or(0);
+    let receiver = &receiver_end[receiver_start..];
+    if !is_identifier_text(receiver) {
+        return None;
+    }
+    if receiver_start > 0
+        && matches!(
+            receiver_end[..receiver_start].chars().next_back(),
+            Some('.') | Some(':')
+        )
+    {
+        return None;
+    }
+    let replace_start = before_cursor[..bracket + 2].encode_utf16().count() as u32;
+    Some((receiver, after, replace_start))
 }

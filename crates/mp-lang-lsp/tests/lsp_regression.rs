@@ -2131,3 +2131,40 @@ fn document_highlights_answer_local_and_module_member_occurrences() {
     assert_eq!(module_highlights[1].range.start, Position::new(2, 13));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn completion_suggests_module_exports_inside_string_index() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_index_comp_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("lib.mp"),
+        "let value = 1\nfn other() { return 2 }\n",
+    )
+    .unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let completer = MpCompleter::new();
+
+    let all = completer.complete_with_uri(
+        "import \"lib.mp\" as lib\nlet a = lib[\"",
+        Position::new(1, 13),
+        Some(&uri),
+    );
+    let labels: Vec<_> = all.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["value", "other"]);
+
+    let filtered = completer.complete_with_uri(
+        "import \"lib.mp\" as lib\nlet a = lib[\"va",
+        Position::new(1, 15),
+        Some(&uri),
+    );
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].label, "value");
+    let CompletionTextEdit::Edit(edit) = filtered[0].text_edit.as_ref().unwrap() else {
+        panic!("expected text edit");
+    };
+    assert_eq!(edit.range.start, Position::new(1, 13));
+    assert_eq!(edit.range.end, Position::new(1, 15));
+    assert_eq!(edit.new_text, "value");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
