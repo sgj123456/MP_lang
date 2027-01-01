@@ -454,7 +454,10 @@ impl<'a> IndexBuilder<'a> {
             StmtKind::Import {
                 alias, alias_span, ..
             } => {
-                self.add_binding(alias, *alias_span, true, hoisted);
+                // Module aliases are document-local bindings: unlike ordinary
+                // top-level declarations, same-named aliases in other files do
+                // not refer to the same symbol.
+                self.add_binding(alias, *alias_span, true, false);
             }
             StmtKind::Let {
                 name,

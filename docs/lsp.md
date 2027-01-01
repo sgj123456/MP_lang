@@ -111,7 +111,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### rename
 
-- `rename`/`prepare_rename` 基于 AST 做词法作用域解析：顶层 `fn`/`struct` 预先提升，`let`、函数参数、块与 Lambda 作用域内的遮蔽互不串联。
+- `rename`/`prepare_rename` 基于 AST 做词法作用域解析：顶层 `fn`/`struct` 预先提升，`let`、函数参数、块与 Lambda 作用域内的遮蔽互不串联；`import ... as alias` 的别名是文档局部绑定，重命名只在当前文档内传播，不会误改其它文档中的同名别名。
 - `server` 使用 `rename_workspace`/`prepare_rename_workspace`：局部绑定只改写当前文档；顶层绑定在不同文档中同名时逐文档收集顶层定义与未解析引用，合并到多 URI 的 `WorkspaceEdit`；从其它文档的未解析引用发起重命名同样解析到 workspace 顶层定义。
 - 只重命名可解析的变量/函数/结构体绑定及其引用；内置函数、对象/结构体字段名和属性名不会被改写；Lambda 参数目前仅作为遮蔽绑定，不可重命名。
 - 校验新名称必须为合法单个标识符，返回基于 UTF-16 `name_range` 的 `WorkspaceEdit`；解析存在错误时拒绝重命名。

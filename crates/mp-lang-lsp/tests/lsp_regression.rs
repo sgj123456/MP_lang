@@ -1380,3 +1380,20 @@ fn diagnostics_prefer_open_module_document_over_disk() {
     assert_eq!(missing.len(), 1, "{items:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_alias_rename_does_not_leak_to_other_documents() {
+    let mut docs = std::collections::HashMap::new();
+    let first = "import \"a.mp\" as lib\nlib.value";
+    let second = "import \"b.mp\" as lib\nlib.value";
+    docs.insert("file:///main1.mp".to_string(), first.to_string());
+    docs.insert("file:///main2.mp".to_string(), second.to_string());
+    let edit = MpRename::new()
+        .rename_workspace(first, Position::new(1, 0), "mod", "file:///main1.mp", &docs)
+        .expect("alias rename");
+    let changes = edit.changes.unwrap();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert!(changes.contains_key(&"file:///main1.mp".parse::<Uri>().unwrap()));
+    let edits = changes.values().next().unwrap();
+    assert_eq!(edits.len(), 2);
+}
