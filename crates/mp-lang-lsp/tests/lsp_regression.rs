@@ -1304,19 +1304,26 @@ fn diagnostics_report_unknown_module_export_members() {
     .unwrap();
     let main_path = dir.join("main.mp");
     let uri = Uri::from_file_path(&main_path).unwrap().to_string();
-    let content = "import \"lib.mp\" as lib\nlet ok = lib.value\nlib.greet(\"x\")\nlib.missing";
+    let content = "import \"lib.mp\" as lib\nlet ok = lib.value\nlib.greet(\"x\")\nlib.missing\nlib[\"other\"]";
     let (items, _) = MpDiagnostics::new().analyze_with_uri(content, Some(&uri));
     let missing: Vec<_> = items
         .iter()
         .filter(|d| d.code == Some(NumberOrString::String("MP018".to_string())))
         .collect();
-    assert_eq!(missing.len(), 1, "{items:?}");
+    assert_eq!(missing.len(), 2, "{items:?}");
     assert_eq!(
         (
             missing[0].range.start.line,
             missing[0].range.start.character
         ),
         (3, 4)
+    );
+    assert_eq!(
+        (
+            missing[1].range.start.line,
+            missing[1].range.start.character
+        ),
+        (4, 4)
     );
     assert!(
         missing[0]

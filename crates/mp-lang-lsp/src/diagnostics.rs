@@ -262,13 +262,33 @@ fn collect_import_path_diagnostics(
         diagnostics: &mut Vec<Diagnostic>,
         module_exports_by_alias: &HashMap<String, Option<HashSet<String>>>,
     ) {
-        if let ExprKind::GetProperty { object, property } = &expr.kind
-            && let ExprKind::Variable(name) = &object.kind
-            && let Some(Some(exports)) = module_exports_by_alias.get(name)
-            && !exports.contains(property)
-        {
+        let missing_member = match &expr.kind {
+            ExprKind::GetProperty { object, property } => {
+                if let ExprKind::Variable(name) = &object.kind
+                    && let Some(Some(exports)) = module_exports_by_alias.get(name)
+                    && !exports.contains(property)
+                {
+                    Some((name.as_str(), property.as_str(), expr.span))
+                } else {
+                    None
+                }
+            }
+            ExprKind::Index { object, index } => {
+                if let ExprKind::Variable(name) = &object.kind
+                    && let ExprKind::String(property) = &index.kind
+                    && let Some(Some(exports)) = module_exports_by_alias.get(name)
+                    && !exports.contains(property)
+                {
+                    Some((name.as_str(), property.as_str(), index.start_span()))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some((name, property, span)) = missing_member {
             diagnostics.push(Diagnostic {
-                range: single_char_range(expr.span),
+                range: single_char_range(span),
                 severity: Some(DiagnosticSeverity::ERROR),
                 code: Some(NumberOrString::String("MP018".to_string())),
                 source: Some("mp-lang".to_string()),
