@@ -166,6 +166,13 @@ pub const BUILTINS: &[BuiltinSpec] = &[
         return_type: "number",
         doc: "max(a, b) - Larger of two numbers",
     },
+    BuiltinSpec {
+        name: "args",
+        min_args: 0,
+        max_args: 0,
+        return_type: "array",
+        doc: "args() - Command-line script arguments as an array of strings",
+    },
 ];
 
 pub fn builtin(name: &str) -> Option<&'static BuiltinSpec> {

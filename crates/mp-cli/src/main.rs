@@ -1,4 +1,6 @@
-use mp_cli::{format_repl_error, format_repl_lexer_error, format_repl_parser_error, run_file};
+use mp_cli::{
+    format_repl_error, format_repl_lexer_error, format_repl_parser_error, run_file_with_args,
+};
 use mp_lang::Environment;
 use mp_lang_formatter::format_code;
 use rustyline::{
@@ -14,7 +16,7 @@ use std::rc::Rc;
 
 fn print_usage() {
     println!(
-        "MP Language {}\n\nUsage:\n  mp                 Start the interactive REPL\n  mp <file>          Run an MP source file\n  mp --format <file> Format an MP source file (-f)\n  mp --version       Print version (-V)\n  mp --help          Print this help (-h)",
+        "MP Language {}\n\nUsage:\n  mp                 Start the interactive REPL\n  mp <file> [args...] Run an MP source file with args() values\n  mp --format <file> Format an MP source file (-f)\n  mp --version       Print version (-V)\n  mp --help          Print this help (-h)",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -59,7 +61,8 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
             file => {
-                return match run_file(file) {
+                let script_args = args[2..].to_vec();
+                return match run_file_with_args(file, script_args) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => {
                         eprintln!("{error}");

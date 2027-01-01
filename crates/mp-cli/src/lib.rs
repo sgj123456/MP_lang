@@ -63,6 +63,11 @@ fn format_runtime_error(source: &str, filename: &str, error: &InterpreterError) 
 }
 
 pub fn run_file(filename: &str) -> Result<(), String> {
+    run_file_with_args(filename, Vec::new())
+}
+
+/// Run a source file, exposing `script_args` through the `args()` builtin.
+pub fn run_file_with_args(filename: &str, script_args: Vec<String>) -> Result<(), String> {
     let source = fs::read_to_string(filename).map_err(|e| format!("error: {filename}: {e}"))?;
     let (tokens, lexer_errors) = mp_lang::lexer::tokenize_with_errors(&source);
     if !lexer_errors.is_empty() {
@@ -96,7 +101,7 @@ pub fn run_file(filename: &str) -> Result<(), String> {
             .collect();
         return Err(messages.join("\n"));
     }
-    mp_lang::runtime::eval::eval(stmts)
+    mp_lang::runtime::eval::eval_with_args(stmts, script_args)
         .map(|_| ())
         .map_err(|e| format_runtime_error(&source, filename, &e))
 }

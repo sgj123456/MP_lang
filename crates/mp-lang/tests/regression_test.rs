@@ -396,3 +396,24 @@ fn call_expressions_support_postfix_chaining() {
         int(7)
     );
 }
+
+#[test]
+fn script_arguments_are_available_via_args_builtin() {
+    fn eval_args(source: &str, script_args: Vec<String>) -> Value {
+        let (tokens, lexer_errors) = mp_lang::lexer::tokenize_with_errors(source);
+        assert!(lexer_errors.is_empty(), "{lexer_errors:?}");
+        let (ast, parser_errors) = mp_lang::parser::parse_with_errors(tokens);
+        assert!(parser_errors.is_empty(), "{parser_errors:?}");
+        mp_lang::runtime::eval::eval_with_args(ast, script_args).unwrap()
+    }
+    assert_eq!(
+        eval_args("args()", vec!["one".to_string(), "two".to_string()]).to_string(),
+        "[one, two]"
+    );
+    assert_eq!(eval_args("len(args())", vec![]), int(0));
+    assert_eq!(
+        eval_args("args()[1]", vec!["a".to_string(), "b".to_string()]),
+        Value::String("b".to_string())
+    );
+    assert!(eval_source("args(1)").is_err());
+}

@@ -21,6 +21,7 @@ pub struct EvalContext {
     pub loop_depth: usize,
     pub function_depth: usize,
     pub struct_depth: usize,
+    pub script_args: Vec<String>,
 }
 
 impl EvalContext {
@@ -31,6 +32,15 @@ impl EvalContext {
 pub fn eval(ast: Vec<Stmt>) -> Result<Value, InterpreterError> {
     let env = Rc::new(RefCell::new(Environment::new_root()));
     eval_with_env(ast, &env)
+}
+
+pub fn eval_with_args(ast: Vec<Stmt>, script_args: Vec<String>) -> Result<Value, InterpreterError> {
+    let env = Rc::new(RefCell::new(Environment::new_root()));
+    let mut ctx = EvalContext {
+        script_args,
+        ..Default::default()
+    };
+    eval_program(&ast, &env, &mut ctx)
 }
 
 pub fn eval_with_env(

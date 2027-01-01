@@ -34,6 +34,7 @@ pub enum BuiltinFunction {
     Sqrt,
     Min,
     Max,
+    Args,
 }
 
 impl BuiltinFunction {
@@ -60,6 +61,7 @@ impl BuiltinFunction {
         BuiltinFunction::Sqrt,
         BuiltinFunction::Min,
         BuiltinFunction::Max,
+        BuiltinFunction::Args,
     ];
 
     pub fn name(&self) -> &'static str {
@@ -85,6 +87,7 @@ impl BuiltinFunction {
             BuiltinFunction::Sqrt => "sqrt",
             BuiltinFunction::Min => "min",
             BuiltinFunction::Max => "max",
+            BuiltinFunction::Args => "args",
         }
     }
 }
@@ -490,12 +493,22 @@ fn min_max(args: Vec<Value>, name: &str, choose_min: bool) -> Result<Value, Inte
     })
 }
 
+fn script_args(args: Vec<Value>, ctx: &EvalContext) -> Result<Value, InterpreterError> {
+    check_arity(&args, 0, "args")?;
+    let values: Vec<Value> = ctx
+        .script_args
+        .iter()
+        .map(|argument| Value::String(argument.clone()))
+        .collect();
+    Ok(Value::Array(Rc::new(RefCell::new(values))))
+}
+
 impl Fun for BuiltinFunction {
     fn call(
         &self,
         args: Vec<Value>,
         _env: &Rc<RefCell<Environment>>,
-        _ctx: &mut EvalContext,
+        ctx: &mut EvalContext,
     ) -> Result<Value, InterpreterError> {
         match self {
             BuiltinFunction::Print => print(args),
@@ -519,6 +532,7 @@ impl Fun for BuiltinFunction {
             BuiltinFunction::Sqrt => sqrt(args),
             BuiltinFunction::Min => min(args),
             BuiltinFunction::Max => max(args),
+            BuiltinFunction::Args => script_args(args, ctx),
         }
     }
 }

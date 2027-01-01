@@ -124,3 +124,20 @@ fn cli_help_and_version_flags() {
     assert!(stderr.contains("unknown option"), "{stderr}");
     assert!(stderr.contains("--help"), "{stderr}");
 }
+
+#[test]
+fn cli_passes_script_arguments_to_args_builtin() {
+    let path = temp_file("print(args());\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg(&path)
+        .arg("first")
+        .arg("second")
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "[first, second]"
+    );
+}

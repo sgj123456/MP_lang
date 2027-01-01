@@ -119,7 +119,9 @@ let q = Person("Bob", 30);
 
 ## 7. 内置函数
 
-`print(...values)`、`input()`、`len(x)`、`type(x)`、`str(x)`、`int(x)`、`float(x)`、`random([max])` / `random(min, max)`、`push(array, item)`、`pop(array)`、`time()`、`slice(value, start[, end])`、`split(string, separator)`、`join(array, separator)`、`keys(collection)`、`abs(x)`、`floor(x)`、`ceil(x)`、`sqrt(x)`、`min(a, b)`、`max(a, b)`。
+`print(...values)`、`input()`、`len(x)`、`type(x)`、`str(x)`、`int(x)`、`float(x)`、`random([max])` / `random(min, max)`、`push(array, item)`、`pop(array)`、`time()`、`slice(value, start[, end])`、`split(string, separator)`、`join(array, separator)`、`keys(collection)`、`abs(x)`、`floor(x)`、`ceil(x)`、`sqrt(x)`、`min(a, b)`、`max(a, b)`、`args()`。
+
+- `args()` 返回命令行传递给脚本的参数数组（字符串）；`mp script.mp a b` 时结果为 `["a", "b"]`，REPL 中为空数组。
 
 - 内置函数在运行时同样校验参数个数，不允许忽略多余参数。
 - `slice` 支持字符串（按字符）与数组，负索引从末尾计数并截断到边界；`keys` 保持对象/结构体字段插入顺序。

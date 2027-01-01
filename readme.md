@@ -86,6 +86,7 @@ straightforward semantics, and includes IDE support via LSP.
 | `keys(collection)`   | Field names of object/struct      |
 | `abs(x)` / `floor(x)` / `ceil(x)` / `sqrt(x)` | Math helpers        |
 | `min(a, b)` / `max(a, b)` | Smaller/larger of two numbers |
+| `args()`             | Script command-line arguments as string array |
 
 ## Usage
 
