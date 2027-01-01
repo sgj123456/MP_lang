@@ -2759,6 +2759,17 @@ fn field_completion_respects_expression_body_parameter_shadowing() {
 }
 
 #[test]
+fn variable_completion_hides_let_binding_in_its_initializer() {
+    let content = "let result = res";
+    let labels: Vec<String> = MpCompleter::new()
+        .complete(content, Position::new(0, 16))
+        .into_iter()
+        .map(|item| item.label)
+        .collect();
+    assert!(!labels.iter().any(|label| label == "result"), "{labels:?}");
+}
+
+#[test]
 fn variable_completion_does_not_leak_function_or_lambda_parameters() {
     let content = "fn f(param) {\n    let inner = 1\n}\n\n";
     let labels: Vec<String> = MpCompleter::new()

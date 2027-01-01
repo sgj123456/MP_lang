@@ -580,8 +580,7 @@ fn collect_visible_in_stmts(
             } => {
                 collect_visible_in_expr(value, position, names, stmt_end, tolerant);
                 if defined_before(*name_span, position)
-                    && (!position_within_expr(value, position)
-                        || position_within_deferred_body(value, position))
+                    && let_binding_visible_in_initializer(value, position)
                 {
                     names.insert(name.clone());
                 }
@@ -622,6 +621,13 @@ fn collect_visible_in_stmts(
             | StmtKind::Return(None) => {}
         }
     }
+}
+
+/// Whether a `let` binding is already in scope at `position`: not while its
+/// initializer is being evaluated, except inside deferred closures (functions
+/// and lambdas), which can capture the binding once initialization finishes.
+pub fn let_binding_visible_in_initializer(value: &Expr, position: Position) -> bool {
+    !position_within_expr(value, position) || position_within_deferred_body(value, position)
 }
 
 /// Conservative position check over the start spans available in the AST:

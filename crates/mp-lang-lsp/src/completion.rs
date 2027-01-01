@@ -4,8 +4,8 @@ use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
     BUILTINS, builtin, defined_before, document_directory, find_import_path_for_alias_at,
-    infer_type_with_vars, parse_document, resolve_import_path, utf16_column_to_char_index,
-    visible_local_bindings_tolerant,
+    infer_type_with_vars, let_binding_visible_in_initializer, parse_document, resolve_import_path,
+    utf16_column_to_char_index, visible_local_bindings_tolerant,
 };
 use mp_lang::lexer::{Span, TokenKind};
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -594,10 +594,14 @@ fn collect_variables_in_stmts(
                 if !defined_before(*name_span, position) {
                     continue;
                 }
-                let var_type = infer_type_with_vars(value, &|n| variables.get(n).cloned());
-                variables.insert(name.clone(), var_type);
                 if within_stmt {
                     collect_expr_variables(value, position, variables, stmt_end, tolerant);
+                }
+                if defined_before(*name_span, position)
+                    && let_binding_visible_in_initializer(value, position)
+                {
+                    let var_type = infer_type_with_vars(value, &|n| variables.get(n).cloned());
+                    variables.insert(name.clone(), var_type);
                 }
             }
             StmtKind::Function {
@@ -797,6 +801,7 @@ fn collect_binding_fields(
                     );
                 }
                 if defined_before(*name_span, position)
+                    && let_binding_visible_in_initializer(value, position)
                     && let Some(fields) = infer_field_names(value, structs, bindings)
                 {
                     bindings.insert(name.clone(), fields);
