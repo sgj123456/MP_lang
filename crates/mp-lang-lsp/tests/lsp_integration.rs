@@ -85,6 +85,7 @@ async fn initialize_advertises_editor_capabilities() {
             .as_bool()
             .unwrap_or(false)
     );
+    assert!(capabilities["documentLinkProvider"].is_object());
     assert!(
         capabilities["workspaceSymbolProvider"]
             .as_bool()

@@ -85,6 +85,11 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `document_highlights` 对当前文档光标处符号返回 `DocumentHighlight`：模块成员访问（`alias.member` / `alias["member"]`）复用 `modules::module_member_occurrences` 的作用域与遮蔽判断，只高亮当前文档中的对应访问；普通符号复用 rename 的 AST 作用域绑定索引；范围均为 UTF-16。
 - `server` 声明 `document_highlight_provider` 并实现 `textDocument/documentHighlight`。
 
+### document_link
+
+- `modules::document_links` 为可解析的 `import "path"` 路径字符串生成 `DocumentLink`（UTF-16 范围包含引号，目标为 canonical 模块文件 URI，tooltip 为 `Open module "<path>"`）；无法解析的导入不生成链接。
+- `server` 声明 `document_link_provider`（`resolve_provider: false`）并实现 `textDocument/documentLink`。
+
 ### hover
 
 - 关键字与字面量显示基础说明；`import ... as alias` 的别名悬停显示导入路径，`import "path"` 的路径字符串在 `file://` 文档下显示解析后的模块绝对路径或未找到提示；`alias.member` 的成员名或 `alias["member"]` 的字符串键悬停显示其导出来源模块（若别名在该位置被局部绑定遮蔽，则不显示模块来源）；`let`/`fn`/`struct` 等常规符号显示名称或 builtin 文档。
@@ -129,7 +134,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 - `formatting` 声明 `documentFormattingProvider`，调用 `MpFormatting::document_formatting`。
 - `range_formatting` 声明 `documentRangeFormattingProvider`：按行范围截取完整行，剥离公共缩进后由 `mp_lang_formatter::format_code` 格式化并恢复缩进；选区无法独立解析时返回空结果，不产生破坏性编辑。
 - 实现 `workspace/symbol`（trait 方法名 `symbol`），跨所有打开的文档及工作区根目录下的 `.mp` 文件搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
-- 声明 `workspace.workspaceFolders` 支持（`supported: true`、`changeNotifications: true`），处理 `workspace/didChangeWorkspaceFolders` 动态增删工作区根目录，供 `workspace/symbol` 磁盘扫描使用。
+- `document_link` 声明 `document_link_provider` 并返回可解析导入路径的文档链接；声明 `workspace.workspaceFolders` 支持（`supported: true`、`changeNotifications: true`），处理 `workspace/didChangeWorkspaceFolders` 动态增删工作区根目录，供 `workspace/symbol` 磁盘扫描使用。
 
 ## 5. 与核心库的一致性清单
 

@@ -2172,3 +2172,24 @@ fn completion_suggests_module_exports_inside_string_index() {
     assert!(items.iter().all(|item| item.label != "value"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn document_links_resolve_import_paths() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_doc_links_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    std::fs::write(&lib_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let content = "import \"lib.mp\" as lib\nimport \"missing.mp\" as gone\nlet x = lib.value\n";
+    let links = mp_lang_lsp::modules::document_links(content, &uri);
+    assert_eq!(links.len(), 1, "{links:?}");
+    assert_eq!(
+        links[0].target,
+        Some(Uri::from_file_path(lib_path.canonicalize().unwrap()).unwrap())
+    );
+    assert_eq!(links[0].range.start, Position::new(0, 7));
+    assert_eq!(links[0].range.end, Position::new(0, 15));
+    assert_eq!(links[0].tooltip.as_deref(), Some("Open module \"lib.mp\""));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

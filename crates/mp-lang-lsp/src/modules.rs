@@ -107,6 +107,46 @@ pub fn module_member_at(tokens: &[Token], line: usize, col: usize) -> Option<(St
     None
 }
 
+/// Build `DocumentLink`s for resolvable `import "path"` string tokens in
+/// `content`, resolving relative paths against the importing document's URI.
+pub fn document_links(content: &str, uri: &str) -> Vec<DocumentLink> {
+    let document = parse_document(content);
+    if !document.lexer_errors.is_empty() {
+        return Vec::new();
+    }
+    let mut links = Vec::new();
+    for (index, token) in document.tokens.iter().enumerate() {
+        let TokenKind::String(path) = &token.kind else {
+            continue;
+        };
+        let previous = document.tokens[..index]
+            .iter()
+            .rev()
+            .find(|prior| !matches!(prior.kind, TokenKind::Comment(_) | TokenKind::Newline));
+        if !previous.is_some_and(|prior| prior.kind == TokenKind::Import) {
+            continue;
+        }
+        let Some(canonical) = resolve_import_path(path, uri) else {
+            continue;
+        };
+        let Some(target) = Uri::from_file_path(&canonical) else {
+            continue;
+        };
+        let start = Position::new(
+            token.span.line.saturating_sub(1) as u32,
+            token.span.column.saturating_sub(1) as u32,
+        );
+        let end = Position::new(start.line, start.character + token.width() as u32);
+        links.push(DocumentLink {
+            range: Range::new(start, end),
+            target: Some(target),
+            tooltip: Some(format!("Open module \"{path}\"")),
+            data: None,
+        });
+    }
+    links
+}
+
 /// Resolve a module member reference (`alias.member`) to every occurrence of
 /// the exported member: declarations/usages in the module file plus
 /// `alias.member` accesses in the current and other open documents that import

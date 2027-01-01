@@ -310,6 +310,7 @@ MP includes full LSP implementation with:
 - **Go to Definition / Find References**: Navigate definitions and usages locally or across open documents, including `import "path"` targets and module members across importers
 - **Rename**: Scope-aware symbol rename with cross-document workspace support
 - **Document Highlights**: Highlight local bindings and module member accesses in the current document
+- **Document Links**: Clickable links on resolvable `import` paths opening module files
 - **Signature Help**: Parameter hints for functions, struct constructors, builtins and qualified module calls (`alias.func(`)
 - **Code Actions**: Quick fixes for unused variables (`_` prefix), unreachable block statements, misspelled module export members, and creating missing imported module files
 - **Diagnostics**: Real-time static analysis (MP001–MP018), including unresolved imports, unknown module exports, unreachable code and unused variables; watched module changes revalidate open files
