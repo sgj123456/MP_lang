@@ -92,7 +92,9 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 ## 8. Formatter（`mp-lang-formatter` crate）
 
 - 先用 `tokenize_with_errors` 收集注释 token 为 `CommentItem { line, column, end_line, text }`，再解析 AST 输出。
-- 通过 `flush_comments_before` / `flush_comments_through` 在语句、块（块 `span` 位于闭合 `}`）边界按源码位置输出注释；按 `last_emitted_line` 与目标行差保留空行。
+- 通过 `flush_comments_before` 在语句、块（块 `span` 位于闭合 `}`）、多行容器（数组/对象/调用）及表达式节点边界按源码位置输出注释；按 `last_emitted_line` 与目标行差保留语句间空行，块内与容器内避免空行累积，保证格式化幂等。
+- 当 `[...]`、`{...}`、`name(...)` 或动态调用参数列表内部存在注释时，切换为多行输出并保持注释与对应元素/参数在容器内部；块/多行表达式内部注释不再被移动到语句末尾。
+- 数组/对象表达式的 `span` 指向起始分隔符，动态 `Call` span 指向闭合 `)`；`Expr::start_span()` 提供表达式起始位置供语句/诊断使用。
 - 输出规范：4 空格缩进、属性访问输出 `.`、空对象 `"{}"`、字符串 key 转义、Lambda `fn(params) body`、Call `callee(args)`。
 - 解析/词法错误时返回错误文本汇总，不输出半成品。
 

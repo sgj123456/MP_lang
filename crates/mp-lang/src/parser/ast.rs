@@ -63,6 +63,20 @@ pub enum ExprKind {
 }
 
 impl Expr {
+    /// Span of the first source token of this expression. Used for statement
+    /// positions and diagnostics even when a construct's own span tracks its
+    /// closing delimiter (Call/Block).
+    pub fn start_span(&self) -> Span {
+        match &self.kind {
+            ExprKind::BinaryOp { left, .. } => left.start_span(),
+            ExprKind::Index { object, .. } => object.start_span(),
+            ExprKind::GetProperty { object, .. } => object.start_span(),
+            ExprKind::Call { callee, .. } => callee.start_span(),
+            ExprKind::Parenthesized(inner) => inner.start_span(),
+            _ => self.span,
+        }
+    }
+
     pub fn span(&self) -> Span {
         self.span
     }

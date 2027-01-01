@@ -103,7 +103,7 @@ impl Parser {
             }
         } else {
             let expr = self.expression();
-            let expr_span = expr.span;
+            let expr_span = expr.start_span();
             if !self.check(&TokenKind::Semicolon)
                 && !self.check(&TokenKind::Newline)
                 && !self.check(&TokenKind::RightBrace)
@@ -137,6 +137,7 @@ impl Parser {
     }
 
     fn while_expression(&mut self) -> Expr {
+        let keyword_span = self.previous().span;
         self.delete_empty_lines();
         let condition = self.expression();
         self.delete_empty_lines();
@@ -146,7 +147,7 @@ impl Parser {
                 condition: Box::new(condition),
                 body: Box::new(body),
             },
-            span: self.previous().span,
+            span: keyword_span,
         }
     }
 
@@ -240,13 +241,14 @@ impl Parser {
                 ExprKind::Variable(_) | ExprKind::Index { .. } | ExprKind::GetProperty { .. }
             );
             if valid_target {
+                let span = expr.span;
                 return Expr {
                     kind: ExprKind::BinaryOp {
                         left: Box::new(expr),
                         op: TokenKind::Assign,
                         right: Box::new(value),
                     },
-                    span: self.previous().span,
+                    span,
                 };
             }
             self.report_error(ParserError::new(
@@ -273,13 +275,14 @@ impl Parser {
             let Some(op) = matched else { break };
             self.delete_empty_lines();
             let right = next(self);
+            let span = expr.span;
             expr = Expr {
                 kind: ExprKind::BinaryOp {
                     left: Box::new(expr),
                     op,
                     right: Box::new(right),
                 },
-                span: self.previous().span,
+                span,
             };
         }
         expr
@@ -419,6 +422,7 @@ impl Parser {
                 }
             }
             TokenKind::LeftBrace => {
+                let brace_span = self.peek().span;
                 self.advance();
                 self.delete_empty_lines();
                 let is_empty_object = self.check(&TokenKind::RightBrace);
@@ -428,7 +432,7 @@ impl Parser {
 
                 if is_object {
                     let mut properties = Vec::new();
-                    let object_span = self.peek().span;
+                    let object_span = brace_span;
                     while !self.check(&TokenKind::RightBrace) && !self.is_at_end() {
                         self.delete_empty_lines();
                         if self.check(&TokenKind::RightBrace) {
@@ -481,10 +485,10 @@ impl Parser {
                 }
             }
             TokenKind::LeftBracket => {
+                let array_span = self.peek().span;
                 self.advance();
                 self.delete_empty_lines();
                 let mut elements = Vec::new();
-                let array_span = self.peek().span;
                 let mut previous_current = usize::MAX;
                 while !self.check(&TokenKind::RightBracket) && !self.is_at_end() {
                     elements.push(self.expression());
@@ -626,6 +630,7 @@ impl Parser {
     }
 
     fn if_expression(&mut self) -> Expr {
+        let keyword_span = self.previous().span;
         self.delete_empty_lines();
         let condition = Box::new(self.expression());
         self.delete_empty_lines();
@@ -644,7 +649,7 @@ impl Parser {
                 then_branch,
                 else_branch,
             },
-            span: self.previous().span,
+            span: keyword_span,
         }
     }
 

@@ -23,7 +23,7 @@ cargo build -p mp-lang-lsp
 2. `crates/mp-lang/src/parser/ast.rs`：新增 `ExprKind`/`StmtKind`，更新 `Expr::children()`
 3. `crates/mp-lang/src/parser/mod.rs`：解析与容错；表达式跨行时在操作符/分隔符后调用 `delete_empty_lines()`
 4. `crates/mp-lang/src/runtime/eval.rs`：求值；新分支尽量做成 `#[inline(never)]` 辅助函数控制栈帧
-5. `crates/mp-lang-formatter/src/lib.rs`：AST 输出格式；注意 `ExprKind`/`StmtKind` 全覆盖
+5. `crates/mp-lang-formatter/src/lib.rs`：AST 输出格式；注意 `ExprKind`/`StmtKind` 全覆盖，新增容器/语法分支时保持注释位置与格式化幂等（`format(format(s)) == format(s)`）
 6. `crates/mp-lang-lsp/src/shared.rs`：`infer_type_with_vars` 返回类型
 7. `crates/mp-lang-lsp/src/diagnostics.rs`：声明收集、使用检查、作用域与循环/函数深度
 8. `crates/mp-lang-lsp/src/inlay_hint.rs`、`completion.rs`、`definition.rs`、`symbols.rs`、`hover.rs`

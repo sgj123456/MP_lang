@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use mp_lang::lexer;
 use mp_lang::lexer::TokenKind;
 use mp_lang::parser;
@@ -16,6 +18,9 @@ pub struct Formatter {
     comments: Vec<CommentItem>,
     next_comment: usize,
     last_emitted_line: usize,
+    delimiter_close: HashMap<(usize, usize), (usize, usize)>,
+    call_closes: HashMap<(usize, usize), (usize, usize)>,
+    suppress_blank_lines: usize,
 }
 
 impl Default for Formatter {
@@ -32,15 +37,18 @@ impl Formatter {
             comments: Vec::new(),
             next_comment: 0,
             last_emitted_line: 0,
+            delimiter_close: HashMap::new(),
+            call_closes: HashMap::new(),
+            suppress_blank_lines: 0,
         }
     }
 
     pub fn format(&mut self, source: &str) -> Result<String, String> {
         let (tokens, lexer_errors) = lexer::tokenize_with_errors(source);
         self.collect_comments(source, &tokens);
+        self.collect_delimiters(&tokens);
         let (stmts, parser_errors) = parser::parse_with_errors(tokens);
-        let total_lines = source.lines().count().max(1);
-        self.format_statements(&stmts, total_lines);
+        self.format_statements(&stmts, usize::MAX, 0);
         if !lexer_errors.is_empty() || !parser_errors.is_empty() {
             return Err(lexer_errors
                 .iter()
@@ -64,7 +72,10 @@ impl Formatter {
                 let is_line_comment = lines
                     .get(line.saturating_sub(1))
                     .map(|source_line| {
-                        let char_index = utf16_column_to_char_index(source_line, column.saturating_sub(1) as u32);
+                        let char_index = utf16_column_to_char_index(
+                            source_line,
+                            column.saturating_sub(1) as u32,
+                        );
                         source_line[char_index..].starts_with("//")
                     })
                     .unwrap_or(true);
@@ -84,8 +95,51 @@ impl Formatter {
         }
     }
 
+    fn collect_delimiters(&mut self, tokens: &[lexer::Token]) {
+        self.delimiter_close.clear();
+        self.call_closes.clear();
+        let mut stack: Vec<(usize, usize)> = Vec::new();
+        for token in tokens {
+            match token.kind {
+                TokenKind::LeftBrace | TokenKind::LeftBracket | TokenKind::LeftParen => {
+                    stack.push((token.span.line, token.span.column));
+                }
+                TokenKind::RightBrace | TokenKind::RightBracket | TokenKind::RightParen => {
+                    if let Some(open) = stack.pop() {
+                        self.delimiter_close
+                            .insert(open, (token.span.line, token.span.column));
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // Map a direct call name position to its closing parenthesis so
+        // `name(...)` can preserve comments inside the argument list.
+        for (index, token) in tokens.iter().enumerate() {
+            if !matches!(token.kind, TokenKind::Identifier(_)) {
+                continue;
+            }
+            let key = (token.span.line, token.span.column);
+            let mut cursor = index + 1;
+            while cursor < tokens.len()
+                && matches!(tokens[cursor].kind, TokenKind::Comment(_))
+            {
+                cursor += 1;
+            }
+            if cursor < tokens.len()
+                && matches!(tokens[cursor].kind, TokenKind::LeftParen)
+            {
+                let open = (tokens[cursor].span.line, tokens[cursor].span.column);
+                if let Some(close) = self.delimiter_close.get(&open).copied() {
+                    self.call_closes.insert(key, close);
+                }
+            }
+        }
+    }
+
     fn emit_blank_lines_to(&mut self, line: usize) {
-        if self.output.is_empty() {
+        if self.output.is_empty() || self.suppress_blank_lines > 0 {
             return;
         }
         let blank_lines = line.saturating_sub(self.last_emitted_line + 1);
@@ -100,6 +154,10 @@ impl Formatter {
                 let comment_line = comment.line;
                 let end_line = comment.end_line;
                 let text = comment.text.clone();
+                if !self.output.is_empty() && !self.output.ends_with('\n') {
+                    self.output.push('\n');
+                    self.last_emitted_line = comment_line.saturating_sub(1);
+                }
                 self.emit_blank_lines_to(comment_line);
                 self.add_indent();
                 self.output.push_str(&text);
@@ -112,25 +170,7 @@ impl Formatter {
         }
     }
 
-    fn flush_comments_through(&mut self, line: usize) {
-        while let Some(comment) = self.comments.get(self.next_comment) {
-            if comment.line <= line {
-                let comment_line = comment.line;
-                let end_line = comment.end_line;
-                let text = comment.text.clone();
-                self.emit_blank_lines_to(comment_line);
-                self.add_indent();
-                self.output.push_str(&text);
-                self.output.push('\n');
-                self.last_emitted_line = end_line;
-                self.next_comment += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn format_statements(&mut self, stmts: &[Stmt], end_line: usize) {
+    fn format_statements(&mut self, stmts: &[Stmt], end_line: usize, end_column: usize) {
         for stmt in stmts {
             self.flush_comments_before(stmt.span.line, stmt.span.column);
             self.emit_blank_lines_to(stmt.span.line);
@@ -138,10 +178,9 @@ impl Formatter {
             if !self.output.ends_with('\n') {
                 self.output.push('\n');
             }
-            self.last_emitted_line =
-                self.last_emitted_line.max(stmt_end_line(stmt));
+            self.last_emitted_line = self.last_emitted_line.max(stmt_end_line(stmt));
         }
-        self.flush_comments_through(end_line);
+        self.flush_comments_before(end_line, end_column);
     }
 
     fn format_statement(&mut self, stmt: &Stmt) {
@@ -154,7 +193,9 @@ impl Formatter {
                 self.format_expr(value);
                 self.output.push(';');
             }
-            StmtKind::Function { name, params, body, .. } => {
+            StmtKind::Function {
+                name, params, body, ..
+            } => {
                 self.add_indent();
                 self.output.push_str("fn ");
                 self.output.push_str(name);
@@ -213,6 +254,7 @@ impl Formatter {
     }
 
     fn format_expr(&mut self, expr: &Expr) {
+        self.flush_comments_before_expr(expr);
         match &expr.kind {
             ExprKind::Number(n) => {
                 self.output.push_str(&n.to_string());
@@ -232,16 +274,93 @@ impl Formatter {
                 self.output.push_str(name);
             }
             ExprKind::Array(elements) => {
-                self.output.push('[');
-                for (i, elem) in elements.iter().enumerate() {
-                    if i > 0 {
-                        self.output.push_str(", ");
+                let open = (expr.span.line, expr.span.column);
+                let close = self.delimiter_close.get(&open).copied();
+                let multiline = close
+                    .map(|close| self.has_comments_in_range(open, close))
+                    .unwrap_or(false);
+                if multiline {
+                    let close = close.unwrap();
+                    self.output.push_str("[\n");
+                    self.indent += 1;
+                    self.suppress_blank_lines += 1;
+                    self.last_emitted_line = self.last_emitted_line.max(open.0);
+                    for (i, elem) in elements.iter().enumerate() {
+                        self.flush_comments_before_expr(elem);
+                        self.add_indent();
+                        self.format_expr(elem);
+                        if i + 1 < elements.len() {
+                            self.output.push(',');
+                        }
+                        self.output.push('\n');
+                        self.last_emitted_line =
+                            self.last_emitted_line.max(expr_end_line(elem));
                     }
-                    self.format_expr(elem);
+                    self.flush_comments_before(close.0, close.1);
+                    self.suppress_blank_lines -= 1;
+                    self.indent -= 1;
+                    self.add_indent();
+                    self.output.push(']');
+                    self.last_emitted_line = self.last_emitted_line.max(close.0);
+                } else {
+                    self.output.push('[');
+                    for (i, elem) in elements.iter().enumerate() {
+                        if i > 0 {
+                            self.output.push_str(", ");
+                        }
+                        self.format_expr(elem);
+                    }
+                    self.output.push(']');
                 }
-                self.output.push(']');
             }
             ExprKind::Object(properties) => {
+                let open = (expr.span.line, expr.span.column);
+                let close = self.delimiter_close.get(&open).copied();
+                let multiline = close
+                    .map(|close| self.has_comments_in_range(open, close))
+                    .unwrap_or(false);
+                if multiline {
+                    let close = close.unwrap();
+                    if properties.is_empty() {
+                        self.output.push_str("{\n");
+                        self.indent += 1;
+                        self.suppress_blank_lines += 1;
+                        self.last_emitted_line = self.last_emitted_line.max(open.0);
+                        self.flush_comments_before(close.0, close.1);
+                        self.suppress_blank_lines -= 1;
+                        self.indent -= 1;
+                        self.add_indent();
+                        self.output.push('}');
+                        self.last_emitted_line = self.last_emitted_line.max(close.0);
+                        return;
+                    }
+                    self.output.push_str("{\n");
+                    self.indent += 1;
+                    self.suppress_blank_lines += 1;
+                    self.last_emitted_line = self.last_emitted_line.max(open.0);
+                    for (i, (key, value)) in properties.iter().enumerate() {
+                        let (line, column) = expr_start_span(value);
+                        self.flush_comments_before(line, column);
+                        self.add_indent();
+                        self.output.push('"');
+                        self.output.push_str(&escape_string(key));
+                        self.output.push_str("\": ");
+                        self.format_expr(value);
+                        if i + 1 < properties.len() {
+                            self.output.push(',');
+                        }
+                        self.output.push('\n');
+                        self.last_emitted_line =
+                            self.last_emitted_line.max(expr_end_line(value));
+                    }
+                    self.flush_comments_before(close.0, close.1);
+                    self.suppress_blank_lines -= 1;
+                    self.indent -= 1;
+                    self.add_indent();
+                    self.output.push('}');
+                    self.last_emitted_line = self.last_emitted_line.max(close.0);
+                    return;
+                }
                 if properties.is_empty() {
                     self.output.push_str("{}");
                     return;
@@ -286,10 +405,16 @@ impl Formatter {
             ExprKind::Block(statements) => {
                 self.output.push_str("{\n");
                 self.indent += 1;
-                self.format_statements(statements, expr.span.line);
+                let first_line = statements
+                    .first()
+                    .map(|stmt| stmt.span.line)
+                    .unwrap_or(expr.span.line);
+                self.last_emitted_line = first_line.saturating_sub(1);
+                self.format_statements(statements, expr.span.line, expr.span.column);
                 self.indent -= 1;
                 self.add_indent();
                 self.output.push('}');
+                self.last_emitted_line = self.last_emitted_line.max(expr.span.line);
             }
             ExprKind::BinaryOp { left, op, right } => {
                 self.format_expr(left);
@@ -303,15 +428,89 @@ impl Formatter {
                 self.format_expr(expr);
             }
             ExprKind::FunctionCall { name, args } => {
+                let open = (expr.span.line, expr.span.column);
+                let close = self.call_closes.get(&open).copied();
+                let multiline = close
+                    .map(|close| self.has_comments_in_range(open, close))
+                    .unwrap_or(false);
                 self.output.push_str(name);
-                self.output.push('(');
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        self.output.push_str(", ");
+                if multiline {
+                    let close = close.unwrap();
+                    self.output.push_str("(\n");
+                    self.indent += 1;
+                    self.suppress_blank_lines += 1;
+                    self.last_emitted_line = self.last_emitted_line.max(open.0);
+                    for (i, arg) in args.iter().enumerate() {
+                        self.flush_comments_before_expr(arg);
+                        self.add_indent();
+                        self.format_expr(arg);
+                        if i + 1 < args.len() {
+                            self.output.push(',');
+                        }
+                        self.output.push('\n');
+                        self.last_emitted_line =
+                            self.last_emitted_line.max(expr_end_line(arg));
                     }
-                    self.format_expr(arg);
+                    self.flush_comments_before(close.0, close.1);
+                    self.suppress_blank_lines -= 1;
+                    self.indent -= 1;
+                    self.add_indent();
+                    self.output.push(')');
+                    self.last_emitted_line = self.last_emitted_line.max(close.0);
+                } else {
+                    self.output.push('(');
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            self.output.push_str(", ");
+                        }
+                        self.format_expr(arg);
+                    }
+                    self.output.push(')');
                 }
-                self.output.push(')');
+            }
+            ExprKind::Call { callee, args } => {
+                let open = expr_start_span(callee);
+                let close = (expr.span.line, expr.span.column);
+                let multiline = self.has_comments_in_range(open, close);
+                self.format_expr(callee);
+                if multiline {
+                    self.output.push_str("(\n");
+                    self.indent += 1;
+                    self.suppress_blank_lines += 1;
+                    self.last_emitted_line = self.last_emitted_line.max(open.0);
+                    for (i, arg) in args.iter().enumerate() {
+                        self.flush_comments_before_expr(arg);
+                        self.add_indent();
+                        self.format_expr(arg);
+                        if i + 1 < args.len() {
+                            self.output.push(',');
+                        }
+                        self.output.push('\n');
+                        self.last_emitted_line =
+                            self.last_emitted_line.max(expr_end_line(arg));
+                    }
+                    self.flush_comments_before(close.0, close.1);
+                    self.suppress_blank_lines -= 1;
+                    self.indent -= 1;
+                    self.add_indent();
+                    self.output.push(')');
+                    self.last_emitted_line = self.last_emitted_line.max(close.0);
+                } else {
+                    self.output.push('(');
+                    for (i, arg) in args.iter().enumerate() {
+                        if i > 0 {
+                            self.output.push_str(", ");
+                        }
+                        self.format_expr(arg);
+                    }
+                    self.output.push(')');
+                }
+            }
+            ExprKind::Lambda { params, body } => {
+                self.output.push_str("fn(");
+                self.output.push_str(&params.join(", "));
+                self.output.push_str(") ");
+                self.format_expr(body);
             }
             ExprKind::Index { object, index } => {
                 self.format_expr(object);
@@ -324,30 +523,46 @@ impl Formatter {
                 self.output.push('.');
                 self.output.push_str(property);
             }
-            ExprKind::Call { callee, args } => {
-                self.format_expr(callee);
-                self.output.push('(');
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        self.output.push_str(", ");
-                    }
-                    self.format_expr(arg);
-                }
-                self.output.push(')');
-            }
-            ExprKind::Lambda { params, body } => {
-                self.output.push_str("fn(");
-                self.output.push_str(&params.join(", "));
-                self.output.push_str(") ");
-                self.format_expr(body);
-            }
         }
+    }
+
+    fn flush_comments_before_expr(&mut self, expr: &Expr) {
+        if matches!(
+            expr.kind,
+            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::While { .. }
+        ) {
+            return;
+        }
+        let (line, column) = expr_start_span(expr);
+        self.flush_comments_before(line, column);
+    }
+
+    fn has_comments_in_range(
+        &self,
+        open: (usize, usize),
+        close: (usize, usize),
+    ) -> bool {
+        self.comments[self.next_comment..].iter().any(|comment| {
+            let position = (comment.line, comment.column);
+            position > open && position < close
+        })
     }
 
     fn add_indent(&mut self) {
         for _ in 0..self.indent {
             self.output.push_str("    ");
         }
+    }
+}
+
+fn expr_start_span(expr: &Expr) -> (usize, usize) {
+    match &expr.kind {
+        ExprKind::BinaryOp { left, .. } => expr_start_span(left),
+        ExprKind::Index { object, .. } => expr_start_span(object),
+        ExprKind::GetProperty { object, .. } => expr_start_span(object),
+        ExprKind::Call { callee, .. } => expr_start_span(callee),
+        ExprKind::Parenthesized(inner) => expr_start_span(inner),
+        _ => (expr.span.line, expr.span.column),
     }
 }
 
@@ -386,12 +601,6 @@ fn escape_string(s: &str) -> String {
     }
     result
 }
-
-pub fn format_code(source: &str) -> Result<String, String> {
-    let mut formatter = Formatter::new();
-    formatter.format(source)
-}
-
 
 fn utf16_column_to_char_index(line: &str, utf16_column: u32) -> usize {
     let mut units = 0u32;
@@ -436,4 +645,9 @@ fn stmt_end_line(stmt: &Stmt) -> usize {
         _ => {}
     }
     line
+}
+
+pub fn format_code(source: &str) -> Result<String, String> {
+    let mut formatter = Formatter::new();
+    formatter.format(source)
 }
