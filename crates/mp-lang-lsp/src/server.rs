@@ -248,8 +248,11 @@ impl LanguageServer for MpLanguageServer {
         &self,
         params: WorkspaceSymbolParams,
     ) -> Result<Option<WorkspaceSymbolResponse>> {
-        let docs = self.documents.read().await;
-        let roots = self.workspace_roots.read().await;
+        let (docs, roots) = {
+            let docs = self.documents.read().await.clone();
+            let roots = self.workspace_roots.read().await.clone();
+            (docs, roots)
+        };
         let items = self
             .symbols
             .workspace_symbols_in_roots(&docs, &roots, &params.query);
