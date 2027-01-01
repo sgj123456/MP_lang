@@ -140,11 +140,17 @@ fn collect_member_accesses(
             )
         })
         .collect();
-    for window in significant.windows(3) {
+    for (index, window) in significant.windows(3).enumerate() {
         let [receiver, separator, field] = window else {
             continue;
         };
-        if let TokenKind::Identifier(alias) = &receiver.kind
+        let receiver_is_property = index > 0
+            && matches!(
+                significant[index - 1].kind,
+                TokenKind::Dot | TokenKind::Colon
+            );
+        if !receiver_is_property
+            && let TokenKind::Identifier(alias) = &receiver.kind
             && aliases.contains(alias)
             && matches!(separator.kind, TokenKind::Dot | TokenKind::Colon)
             && matches!(&field.kind, TokenKind::Identifier(name) if name == member)

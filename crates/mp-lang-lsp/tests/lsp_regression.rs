@@ -1397,3 +1397,30 @@ fn module_alias_rename_does_not_leak_to_other_documents() {
     let edits = changes.values().next().unwrap();
     assert_eq!(edits.len(), 2);
 }
+
+#[test]
+fn module_member_references_ignore_nested_property_with_alias_name() {
+    let dir =
+        std::env::temp_dir().join(format!("mp_lsp_import_nested_prop_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let module_path = dir.join("lib.mp");
+    std::fs::write(&module_path, "fn greet() { return 1 }\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let main_content =
+        "import \"lib.mp\" as lib\nlet obj = { \"lib\": {} }\nobj.lib.greet()\nlib.greet()";
+    let mut docs = std::collections::HashMap::new();
+    docs.insert(main_uri.clone(), main_content.to_string());
+    let locations = MpDefinition::new()
+        .references_workspace(main_content, Position::new(3, 4), &main_uri, &docs)
+        .expect("module references");
+    // Module declaration + only the real `lib.greet()` access.
+    assert_eq!(locations.len(), 2, "{locations:?}");
+    let main_locations = locations
+        .iter()
+        .filter(|loc| loc.uri.as_str() == main_uri)
+        .count();
+    assert_eq!(main_locations, 1);
+    let _ = module_path;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
