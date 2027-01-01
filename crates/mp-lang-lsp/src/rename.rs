@@ -162,6 +162,27 @@ impl MpRename {
             .map(|binding| binding.occurrences.clone())
     }
 
+    /// Resolve the declaration of the binding referenced at `position`.
+    /// Returns `None` for builtins, fields and unresolved references.
+    pub fn binding_definition(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+    ) -> Option<Location> {
+        let index = build_index(content)?;
+        let document = parse_document(content);
+        let token = identifier_token_at(&document.tokens, position)?;
+        let id = *index.spans.get(&(token.span.line, token.span.column))?;
+        let binding = &index.bindings[id];
+        let span = binding.occurrences.first().copied()?;
+        let uri = Uri::from_str(uri).ok()?;
+        Some(Location {
+            uri,
+            range: name_range(span, &binding.name),
+        })
+    }
+
     pub fn prepare_rename_workspace(
         &self,
         content: &str,

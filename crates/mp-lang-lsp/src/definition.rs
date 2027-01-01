@@ -67,6 +67,9 @@ impl MpDefinition {
         }
         let target_name = self.find_identifier_at(tokens, line, col)?;
 
+        if let Some(location) = MpRename::new().binding_definition(content, position, uri) {
+            return Some(GotoDefinitionResponse::Scalar(location));
+        }
         if is_builtin_function(&target_name)
             && !visible_local_bindings(&document.ast, position).contains(&target_name)
         {

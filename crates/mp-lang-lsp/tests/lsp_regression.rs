@@ -2290,6 +2290,32 @@ fn goto_definition_resolves_locals_shadowing_builtins() {
 }
 
 #[test]
+fn goto_definition_respects_scopes_and_parameters() {
+    let definition = MpDefinition::new();
+    let content = "let x = 1\nfn f(x) {\n    return x\n}\nx\n";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(content, Position::new(2, 11), "file:///main.mp")
+    else {
+        panic!("expected parameter definition");
+    };
+    assert_eq!(location.range.start, Position::new(1, 5));
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(content, Position::new(4, 0), "file:///main.mp")
+    else {
+        panic!("expected outer variable definition");
+    };
+    assert_eq!(location.range.start, Position::new(0, 4));
+
+    let block = "let x = 1\nfn f() {\n    let x = 2\n    x\n}\n";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        definition.goto_definition(block, Position::new(3, 4), "file:///main.mp")
+    else {
+        panic!("expected block-local definition");
+    };
+    assert_eq!(location.range.start, Position::new(2, 8));
+}
+
+#[test]
 fn argument_hints_ignore_shadowed_and_qualified_builtins() {
     let completer = MpCompleter::new();
     let plain = completer.complete("map(", Position::new(0, 4));
