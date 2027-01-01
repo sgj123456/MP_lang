@@ -583,3 +583,47 @@ async fn watched_module_changes_revalidate_open_documents() {
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn workspace_symbols_include_disk_files_from_workspace_folders() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_ws_integration_{}", std::process::id()));
+    let src = dir.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let module_path = src.join("lib.mp");
+    std::fs::write(&module_path, "fn release_version() { return 1 }\n").unwrap();
+    let root_uri = tower_lsp_server::ls_types::Uri::from_file_path(dir.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+
+    let mut service = service_with_drained_client();
+    request(
+        &mut service,
+        "initialize",
+        json!({
+            "capabilities": {},
+            "workspaceFolders": [{"uri": root_uri, "name": "workspace"}]
+        }),
+        1,
+    )
+    .await;
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+
+    let result = request(
+        &mut service,
+        "workspace/symbol",
+        json!({"query": "release"}),
+        2,
+    )
+    .await;
+    let symbols = result.as_array().expect("workspace symbol list");
+    assert_eq!(symbols.len(), 1, "{result}");
+    assert_eq!(symbols[0]["name"], "release_version");
+    assert_eq!(
+        symbols[0]["location"]["uri"],
+        tower_lsp_server::ls_types::Uri::from_file_path(module_path.canonicalize().unwrap())
+            .unwrap()
+            .to_string()
+    );
+    request(&mut service, "shutdown", json!(null), 3).await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
