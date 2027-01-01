@@ -285,3 +285,20 @@ fn recursive_struct_defaults_report_error_instead_of_overflowing() {
         "{error}"
     );
 }
+
+#[test]
+fn builtin_functions_enforce_argument_counts_at_runtime() {
+    for source in [
+        "len(1, 2)",
+        "type()",
+        "str()",
+        "str(1, 2)",
+        "int(1, 2)",
+        "float(1, 2)",
+        "time(1)",
+        "input(1)",
+    ] {
+        let error = eval_source(source).unwrap_err();
+        assert!(error.to_string().contains("expects"), "{source}: {error}");
+    }
+}

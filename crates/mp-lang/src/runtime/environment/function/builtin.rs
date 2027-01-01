@@ -70,7 +70,18 @@ fn print(args: Vec<Value>) -> Result<Value, InterpreterError> {
     Ok(Value::Nil)
 }
 
-fn input() -> Result<Value, InterpreterError> {
+fn check_arity(args: &[Value], expected: usize, name: &str) -> Result<(), InterpreterError> {
+    if args.len() != expected {
+        return Err(InterpreterError::InvalidOperation(format!(
+            "{name}() expects {expected} argument(s), got {}",
+            args.len()
+        )));
+    }
+    Ok(())
+}
+
+fn input(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 0, "input")?;
     let mut input = String::new();
     std::io::stdin()
         .read_line(&mut input)
@@ -105,6 +116,7 @@ fn pop(args: Vec<Value>) -> Result<Value, InterpreterError> {
 }
 
 fn int(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "int")?;
     match args.first() {
         Some(Value::Number(n)) => Ok(Value::Number(Number::Int(n.to_int()))),
         Some(Value::String(s)) => {
@@ -119,6 +131,7 @@ fn int(args: Vec<Value>) -> Result<Value, InterpreterError> {
 }
 
 fn float(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "float")?;
     match args.first() {
         Some(Value::Number(n)) => Ok(Value::Number(Number::Float(n.to_float()))),
         Some(Value::String(s)) => {
@@ -135,6 +148,7 @@ fn float(args: Vec<Value>) -> Result<Value, InterpreterError> {
 }
 
 fn string(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "str")?;
     match args.first() {
         Some(value) => Ok(Value::String(value.to_string())),
         None => Ok(Value::String(String::new())),
@@ -142,6 +156,7 @@ fn string(args: Vec<Value>) -> Result<Value, InterpreterError> {
 }
 
 fn len(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "len")?;
     match args.first() {
         Some(Value::String(s)) => Ok(Value::Number(Number::Int(s.chars().count() as i128))),
         Some(Value::Array(arr)) => Ok(Value::Number(Number::Int(arr.borrow().len() as i128))),
@@ -156,6 +171,7 @@ fn len(args: Vec<Value>) -> Result<Value, InterpreterError> {
 }
 
 fn type_of(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 1, "type")?;
     let name = match args.first() {
         Some(Value::Number(Number::Int(_))) => "int",
         Some(Value::Number(Number::Float(_))) => "float",
@@ -214,7 +230,8 @@ fn random(args: Vec<Value>) -> Result<Value, InterpreterError> {
     }
 }
 
-fn time() -> Result<Value, InterpreterError> {
+fn time(args: Vec<Value>) -> Result<Value, InterpreterError> {
+    check_arity(&args, 0, "time")?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| InterpreterError::InvalidOperation(format!("time() failed: {e}")))?
@@ -231,7 +248,7 @@ impl Fun for BuiltinFunction {
     ) -> Result<Value, InterpreterError> {
         match self {
             BuiltinFunction::Print => print(args),
-            BuiltinFunction::Input => input(),
+            BuiltinFunction::Input => input(args),
             BuiltinFunction::Push => push(args),
             BuiltinFunction::Pop => pop(args),
             BuiltinFunction::Int => int(args),
@@ -240,7 +257,7 @@ impl Fun for BuiltinFunction {
             BuiltinFunction::Len => len(args),
             BuiltinFunction::Type => type_of(args),
             BuiltinFunction::Random => random(args),
-            BuiltinFunction::Time => time(),
+            BuiltinFunction::Time => time(args),
         }
     }
 }
