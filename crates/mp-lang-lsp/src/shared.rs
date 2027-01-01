@@ -502,6 +502,14 @@ pub fn apply_content_changes(
     content
 }
 
+/// Return the directory containing the document identified by `uri` when it
+/// is a `file://` URI.
+pub fn document_directory(uri: &str) -> Option<PathBuf> {
+    let source_uri = Uri::from_str(uri).ok()?;
+    let source_path = source_uri.to_file_path()?;
+    source_path.parent().map(Path::to_path_buf)
+}
+
 /// Resolve a relative or absolute `import` path against the directory of the
 /// importing document's `file://` URI. Returns `None` for non-file URIs,
 /// missing/invalid paths, or non-file targets.

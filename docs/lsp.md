@@ -68,7 +68,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### completion
 
-- 关键字（含 `import`/`as`）、builtin（来自 `shared::BUILTINS`）、变量/函数/结构体补全；支持调用参数上下文提示；在 `import ... as alias` 后输入 `alias.` 时，若文档为 `file://` URI，则读取并解析对应模块文件，补全其顶层导出绑定（标记 `module export`）。
+- 关键字（含 `import`/`as`）、builtin（来自 `shared::BUILTINS`）、变量/函数/结构体补全；支持调用参数上下文提示；在 `import ... as alias` 后输入 `alias.` 时，若文档为 `file://` URI，则读取并解析对应模块文件，补全其顶层导出绑定（标记 `module export`）。光标位于 `import "` 路径字符串内部时，若文档为 `file://` URI，则列出同目录下与已输入前缀匹配的 `.mp` 模块文件（标记 `MP module`）。
 - 光标位于行首/空白或 `.`/`:` 后时展示全部候选；当接收者是已知对象字面量/结构体构造器（含一层变量别名）绑定的变量时，`.`/`:` 后只补全其可点访问的字段名；否则按前缀过滤。
 - 收集变量时按源码位置过滤 `defined_before`，并递归 Block/If/While/Lambda；`import ... as alias` 的别名以 `object` 类型纳入变量表。
 - 光标列先经 `utf16_column_to_char_index` 转换，兼容中文/emoji 源码。

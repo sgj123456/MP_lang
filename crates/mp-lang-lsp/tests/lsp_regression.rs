@@ -1505,3 +1505,24 @@ fn diagnostics_suppress_unused_exports_of_imported_module() {
     assert_eq!(unused, 2, "{standalone:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn completion_inside_import_string_lists_module_files() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_files_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    std::fs::write(dir.join("util.mp"), "let value = 2\n").unwrap();
+    std::fs::write(dir.join("notes.txt"), "ignored\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+
+    let all = MpCompleter::new().complete_with_uri("import \"", Position::new(0, 8), Some(&uri));
+    let labels: Vec<_> = all.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["lib.mp", "util.mp"]);
+
+    let filtered =
+        MpCompleter::new().complete_with_uri("import \"ut", Position::new(0, 10), Some(&uri));
+    let labels: Vec<_> = filtered.iter().map(|item| item.label.as_str()).collect();
+    assert_eq!(labels, vec!["util.mp"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

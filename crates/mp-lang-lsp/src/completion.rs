@@ -3,8 +3,8 @@ use std::collections::{HashMap, HashSet};
 use tower_lsp_server::ls_types::*;
 
 use crate::shared::{
-    BUILTINS, builtin, find_import_path_for_alias, infer_type_with_vars, parse_document,
-    resolve_import_path, utf16_column_to_char_index,
+    BUILTINS, builtin, document_directory, find_import_path_for_alias, infer_type_with_vars,
+    parse_document, resolve_import_path, utf16_column_to_char_index,
 };
 use mp_lang::lexer::TokenKind;
 use mp_lang::parser::{Expr, ExprKind, Stmt, StmtKind};
@@ -68,6 +68,13 @@ impl MpCompleter {
         // Work with character indices; slicing UTF-8 strings by byte offsets
         // panics on non-ASCII source such as Chinese identifiers/comments.
         let before_cursor: String = current_line.chars().take(char_index).collect();
+
+        if let Some(prefix) = import_path_prefix(&before_cursor) {
+            let modules = self.get_import_path_completions(prefix, uri);
+            if !modules.is_empty() {
+                return modules;
+            }
+        }
 
         let trimmed = before_cursor.trim_end();
         if trimmed.ends_with('.') || trimmed.ends_with(':') {
@@ -298,6 +305,31 @@ impl MpCompleter {
         };
         let module_document = parse_document(&source);
         module_export_completions(&module_document.ast)
+    }
+
+    fn get_import_path_completions(&self, prefix: &str, uri: Option<&str>) -> Vec<CompletionItem> {
+        let Some(dir) = uri.and_then(document_directory) else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = entries
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.path().is_file())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".mp") && name.starts_with(prefix))
+            .collect();
+        names.sort();
+        names
+            .into_iter()
+            .map(|name| CompletionItem {
+                label: name,
+                kind: Some(CompletionItemKind::FILE),
+                detail: Some("MP module".to_string()),
+                ..Default::default()
+            })
+            .collect()
     }
 
     fn get_function_argument_completions(&self, func_name: &str) -> Vec<CompletionItem> {
@@ -601,4 +633,15 @@ fn module_export_completions(ast: &[Stmt]) -> Vec<CompletionItem> {
         });
     }
     items
+}
+
+fn import_path_prefix(before_cursor: &str) -> Option<&str> {
+    let import_index = before_cursor.rfind("import")?;
+    let after_import = &before_cursor[import_index + "import".len()..];
+    let quote_index = after_import.find('"')?;
+    let after_quote = &after_import[quote_index + 1..];
+    if after_quote.contains('"') {
+        return None;
+    }
+    Some(after_quote)
 }
