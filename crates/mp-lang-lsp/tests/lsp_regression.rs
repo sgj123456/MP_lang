@@ -1768,3 +1768,46 @@ fn module_export_completion_prefers_open_document_contents() {
     assert_eq!(labels, vec!["fresh"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn module_definition_and_signature_prefer_open_documents() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_dirty_def_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    let main_path = dir.join("main.mp");
+    std::fs::write(&lib_path, "fn old() { return 1 }\n").unwrap();
+    let main_uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let module_uri = Uri::from_file_path(lib_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+    let mut documents = std::collections::HashMap::new();
+    documents.insert(
+        module_uri.clone(),
+        "fn fresh(a, b) { return a }\n".to_string(),
+    );
+
+    let content = "import \"lib.mp\" as lib\nlib.fresh(1, 2)";
+    let Some(tower_lsp_server::ls_types::GotoDefinitionResponse::Scalar(location)) =
+        MpDefinition::new().goto_definition_with_documents(
+            content,
+            Position::new(1, 6),
+            &main_uri,
+            &documents,
+        )
+    else {
+        panic!("expected module member definition from open document");
+    };
+    assert_eq!(location.uri.to_string(), module_uri);
+
+    let help = MpSignatureHelp::new()
+        .signature_help_with_uri_and_documents(
+            content,
+            Position::new(1, 11),
+            Some(&main_uri),
+            &documents,
+        )
+        .expect("module function signature from open document");
+    assert_eq!(help.signatures[0].label, "lib.fresh(a, b)");
+    assert_eq!(help.active_parameter, Some(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

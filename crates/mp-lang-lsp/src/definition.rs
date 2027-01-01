@@ -33,6 +33,18 @@ impl MpDefinition {
         position: Position,
         uri: &str,
     ) -> Option<GotoDefinitionResponse> {
+        self.goto_definition_with_documents(content, position, uri, &HashMap::new())
+    }
+
+    /// Like `goto_definition`, but prefers unsaved contents of open module
+    /// documents when resolving `alias.member` definitions.
+    pub fn goto_definition_with_documents(
+        &self,
+        content: &str,
+        position: Position,
+        uri: &str,
+        documents: &HashMap<String, String>,
+    ) -> Option<GotoDefinitionResponse> {
         let document = parse_document(content);
         if !document.lexer_errors.is_empty() {
             return None;
@@ -46,7 +58,8 @@ impl MpDefinition {
         }
         if let Some((receiver, member)) = module_member_at(tokens, line, col)
             && let Some(import_path) = find_import_path_for_alias(&document.ast, &receiver)
-            && let Some(definition) = module_member_definition(&import_path, &member, uri)
+            && let Some(definition) =
+                module_member_definition(&import_path, &member, uri, documents)
         {
             return Some(definition);
         }
@@ -89,7 +102,8 @@ impl MpDefinition {
         uri: &str,
         documents: &HashMap<String, String>,
     ) -> Option<GotoDefinitionResponse> {
-        if let Some(local) = self.goto_definition(content, position, uri) {
+        if let Some(local) = self.goto_definition_with_documents(content, position, uri, documents)
+        {
             return Some(local);
         }
         let name = self.identifier_at(content, position)?;
@@ -325,9 +339,14 @@ fn module_member_definition(
     import_path: &str,
     member: &str,
     uri: &str,
+    documents: &HashMap<String, String>,
 ) -> Option<GotoDefinitionResponse> {
     let canonical = resolve_import_path(import_path, uri)?;
-    let source = std::fs::read_to_string(&canonical).ok()?;
+    let module_uri = Uri::from_file_path(&canonical).map(|uri| uri.to_string());
+    let source = module_uri
+        .as_deref()
+        .and_then(|module_uri| documents.get(module_uri).cloned())
+        .or_else(|| std::fs::read_to_string(&canonical).ok())?;
     let document = parse_document(&source);
     if !document.lexer_errors.is_empty() {
         return None;

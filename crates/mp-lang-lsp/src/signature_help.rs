@@ -26,6 +26,18 @@ impl MpSignatureHelp {
         position: Position,
         uri: Option<&str>,
     ) -> Option<SignatureHelp> {
+        self.signature_help_with_uri_and_documents(content, position, uri, &HashMap::new())
+    }
+
+    /// Like `signature_help_with_uri`, but prefers unsaved contents of open
+    /// module documents over reading module files from disk.
+    pub fn signature_help_with_uri_and_documents(
+        &self,
+        content: &str,
+        position: Position,
+        uri: Option<&str>,
+        documents: &HashMap<String, String>,
+    ) -> Option<SignatureHelp> {
         let document = parse_document(content);
         let tokens: Vec<Token> = document
             .tokens
@@ -88,7 +100,7 @@ impl MpSignatureHelp {
         };
 
         let params = if let Some(receiver) = qualified_receiver {
-            module_function_params(&document.ast, receiver, name, uri)?
+            module_function_params(&document.ast, receiver, name, uri, documents)?
         } else {
             let mut signatures = HashMap::new();
             collect_signatures(&document.ast, &mut signatures);
@@ -209,11 +221,16 @@ fn module_function_params(
     receiver: &str,
     function: &str,
     uri: Option<&str>,
+    documents: &HashMap<String, String>,
 ) -> Option<Vec<String>> {
     let uri = uri?;
     let import_path = find_import_path_for_alias(ast, receiver)?;
     let resolved = resolve_import_path(&import_path, uri)?;
-    let source = std::fs::read_to_string(resolved).ok()?;
+    let module_uri = Uri::from_file_path(&resolved).map(|uri| uri.to_string());
+    let source = module_uri
+        .as_deref()
+        .and_then(|module_uri| documents.get(module_uri).cloned())
+        .or_else(|| std::fs::read_to_string(&resolved).ok())?;
     let document = parse_document(&source);
     let mut signatures = HashMap::new();
     collect_signatures(&document.ast, &mut signatures);
