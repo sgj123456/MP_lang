@@ -1,8 +1,9 @@
 # MP Language LSP (VS Code Extension)
 
 Provides syntax highlighting, diagnostics, completion, hover, go-to-definition,
-references, rename, signature help, code actions, inlay hints, workspace symbols
-and document/range formatting for MP (`.mp`) files via `mp-lang-lsp`.
+references, document highlights, rename, signature help, code actions, inlay
+hints, document links, folding ranges, workspace symbols and document/range
+formatting for MP (`.mp`) files via `mp-lang-lsp`.
 
 ## Requirements
 
