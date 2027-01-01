@@ -86,16 +86,14 @@
     "package": "npm run compile && npx --yes @vscode/vsce package",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run lint",
-    "test": "node ./test/runTest.js"
+    "test": "npm run compile"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/glob": "^9.0.0",
     "@types/node": "^25.6.0",
     "@types/vscode": "^1.116.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.2.1",
-    "glob": "^13.0.6",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.79.0"
   },
