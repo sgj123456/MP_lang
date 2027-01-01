@@ -10,4 +10,5 @@ path = "src/main.rs"
 [dependencies]
 mp_lang = { path = "../mp-lang" }
 mp-lang-formatter = { path = "../mp-lang-formatter" }
+mp-lang-lsp = { path = "../mp-lang-lsp" }
 rustyline = { version = "18.0.0", features = ["derive"] }

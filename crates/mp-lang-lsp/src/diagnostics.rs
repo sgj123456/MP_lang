@@ -16,6 +16,41 @@ pub struct VariableType {
     pub var_type: String,
 }
 
+/// Plain diagnostic representation for non-LSP consumers such as the CLI
+/// linter. Lines and UTF-16 columns are 1-based.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LintDiagnostic {
+    pub line: usize,
+    pub column: usize,
+    pub severity: &'static str,
+    pub code: Option<String>,
+    pub message: String,
+}
+
+pub fn lint_source(content: &str) -> Vec<LintDiagnostic> {
+    let (diagnostics, _) = MpDiagnostics::new().analyze(content);
+    diagnostics
+        .into_iter()
+        .map(|diagnostic| LintDiagnostic {
+            line: diagnostic.range.start.line as usize + 1,
+            column: diagnostic.range.start.character as usize + 1,
+            severity: match diagnostic.severity {
+                Some(DiagnosticSeverity::ERROR) => "error",
+                Some(DiagnosticSeverity::WARNING) => "warning",
+                Some(DiagnosticSeverity::INFORMATION) => "info",
+                Some(DiagnosticSeverity::HINT) => "hint",
+                _ => "error",
+            },
+            code: match diagnostic.code {
+                Some(NumberOrString::String(code)) => Some(code),
+                Some(NumberOrString::Number(code)) => Some(code.to_string()),
+                None => None,
+            },
+            message: diagnostic.message,
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 pub struct MpDiagnostics;
 

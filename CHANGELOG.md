@@ -16,7 +16,7 @@
 - Completion (members/fields, argument hints), hover, go-to-definition, references, scope-aware rename with cross-document workspace symbols, workspace/document symbols, signature help, code actions (unused variable `_` prefix, unreachable block removal), inlay hints, incremental document sync, bounded content-keyed LRU parse cache, document and range formatting.
 
 ### CLI (`mp-cli`)
-- `mp` REPL and script runner with `args()`, source-snippet errors with call stacks, `--help`/`--version`, and `--format` with `--inplace`, `--check` and stdin `-` support.
+- `mp` REPL and script runner with `args()`, source-snippet errors with call stacks, `--help`/`--version`, and `--format` with `--inplace`, `--check` and stdin `-` support, plus `--lint` static diagnostics.
 
 ### Editor integration
 - VS Code extension with syntax highlighting, language client wiring and server lifecycle commands.

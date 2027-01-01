@@ -100,7 +100,7 @@ Vec<Stmt>（AST，忽略注释）+ Vec<ParserError>
 
 ## 9. REPL 与 CLI（`mp-cli` crate）
 
-- CLI crate 拆分为库 `crates/mp-cli/src/lib.rs` 与入口 `src/main.rs`：`run_file` 依次检查词法/语法/运行时错误并以 `format_diagnostic` 输出带 `文件:行:列`、源码行与 `^` 指示符的错误（运行时错误定位到表达式并在 `WithCallStack` 中附带外层到内层调用帧，CLI 追加 `in <function> (called at file:line:col)` 调用栈），CLI 以非零状态码退出；`--format/-f` 调用 `mp_lang_formatter::format_code`（`-w/--inplace` 原地写回，`-c/--check` 仅检查是否已格式化并以非零状态码报告，`-` 从标准输入读取并输出到标准输出）；`--version/-V` 输出版本，`--help/-h` 输出用法；运行文件时 `mp file.mp a b` 的额外参数通过核心 `eval_with_args` 传入，由 `args()` 内置函数读取，未知 `-` 选项报错并以非零状态码退出。
+- CLI crate 拆分为库 `crates/mp-cli/src/lib.rs` 与入口 `src/main.rs`：`run_file` 依次检查词法/语法/运行时错误并以 `format_diagnostic` 输出带 `文件:行:列`、源码行与 `^` 指示符的错误（运行时错误定位到表达式并在 `WithCallStack` 中附带外层到内层调用帧，CLI 追加 `in <function> (called at file:line:col)` 调用栈），CLI 以非零状态码退出；`--format/-f` 调用 `mp_lang_formatter::format_code`（`-w/--inplace` 原地写回，`-c/--check` 仅检查是否已格式化并以非零状态码报告，`-` 从标准输入读取并输出到标准输出）；`--lint/-l` 复用 `mp_lang_lsp::diagnostics::lint_source` 输出静态诊断且不执行程序（存在诊断时返回非零状态码）；`--version/-V` 输出版本，`--help/-h` 输出用法；运行文件时 `mp file.mp a b` 的额外参数通过核心 `eval_with_args` 传入，由 `args()` 内置函数读取，未知 `-` 选项报错并以非零状态码退出。
 - REPL 错误同样使用 `format_repl_*` 输出带 `<repl>` 位置的源码片段。
 - `handle_command` 处理 `exit/help/clear`，`clear` 重置为 `Environment::new_root()`；运行时错误不再退出 REPL；仅打印非 `Nil` 结果。
 - rustyline 配置 `auto_add_history(false)` 并手动加入非空历史；默认实现括号校验/高亮。

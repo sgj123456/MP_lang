@@ -11,6 +11,19 @@ pub fn format_diagnostic(
     column: usize,
     message: &str,
 ) -> String {
+    format_diagnostic_with_severity("error", source, filename, line, column, message)
+}
+
+/// Like `format_diagnostic`, with a configurable severity label such as
+/// `warning` for lint output.
+pub fn format_diagnostic_with_severity(
+    severity: &str,
+    source: &str,
+    filename: &str,
+    line: usize,
+    column: usize,
+    message: &str,
+) -> String {
     let line = line.max(1);
     let column = column.max(1);
     let source_line = source.lines().nth(line - 1).unwrap_or("");
@@ -22,7 +35,7 @@ pub fn format_diagnostic(
     let width = line.to_string().len().max(2);
     let gutter = " ".repeat(width);
     format!(
-        "error: {message}\n --> {filename}:{line}:{column}\n{gutter} |\n{line:>width$} | {source_line}\n{gutter} | {caret}^"
+        "{severity}: {message}\n --> {filename}:{line}:{column}\n{gutter} |\n{line:>width$} | {source_line}\n{gutter} | {caret}^"
     )
 }
 

@@ -1,5 +1,6 @@
 use mp_cli::{
-    format_repl_error, format_repl_lexer_error, format_repl_parser_error, run_file_with_args,
+    format_diagnostic_with_severity, format_repl_error, format_repl_lexer_error,
+    format_repl_parser_error, run_file_with_args,
 };
 use mp_lang::Environment;
 use mp_lang_formatter::format_code;
@@ -16,7 +17,7 @@ use std::rc::Rc;
 
 fn print_usage() {
     println!(
-        "MP Language {}\n\nUsage:\n  mp                              Start the interactive REPL\n  mp <file> [args...]             Run an MP source file with args() values\n  mp --format [-w|--inplace|--check] <file|->  Format a file, rewrite in place, check, or read stdin (-f)\n  mp --version                    Print version (-V)\n  mp --help                       Print this help (-h)",
+        "MP Language {}\n\nUsage:\n  mp                              Start the interactive REPL\n  mp <file> [args...]             Run an MP source file with args() values\n  mp --format [-w|--inplace|--check] <file|->  Format a file, rewrite in place, check, or read stdin (-f)\n  mp --lint <file|->...           Report static diagnostics without running (-l)\n  mp --version                    Print version (-V)\n  mp --help                       Print this help (-h)",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -28,6 +29,9 @@ fn main() -> ExitCode {
         match args[1].as_str() {
             "--format" | "-f" => {
                 return run_format(&args[2..]);
+            }
+            "--lint" | "-l" => {
+                return run_lint(&args[2..]);
             }
             "--version" | "-V" => {
                 println!("mp {}", env!("CARGO_PKG_VERSION"));
@@ -151,6 +155,56 @@ fn run_format(args: &[String]) -> ExitCode {
             eprintln!("Format error:\n{error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+fn run_lint(args: &[String]) -> ExitCode {
+    if args.is_empty() {
+        eprintln!("Usage: mp --lint <file|->...");
+        return ExitCode::FAILURE;
+    }
+    let mut found = false;
+    for file in args {
+        let source = if file == "-" {
+            match std::io::read_to_string(std::io::stdin()) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("error: stdin: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            match fs::read_to_string(file) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("error: {file}: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        };
+        for diagnostic in mp_lang_lsp::diagnostics::lint_source(&source) {
+            found = true;
+            let message = match diagnostic.code {
+                Some(code) => format!("[{code}] {}", diagnostic.message),
+                None => diagnostic.message,
+            };
+            eprintln!(
+                "{}",
+                format_diagnostic_with_severity(
+                    diagnostic.severity,
+                    &source,
+                    file,
+                    diagnostic.line,
+                    diagnostic.column,
+                    &message,
+                )
+            );
+        }
+    }
+    if found {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
     }
 }
 

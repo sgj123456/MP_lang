@@ -243,3 +243,44 @@ fn format_check_reports_unformatted_input() {
     assert!(!conflict.status.success());
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("cannot be used together"));
 }
+
+#[test]
+fn lint_reports_static_diagnostics_without_running() {
+    let clean = temp_file("let value = 1;\nprint(value);\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .args(["--lint"])
+        .arg(&clean)
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&clean);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert!(output.stderr.is_empty());
+
+    let path = temp_file("let unused = 1;\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--lint")
+        .arg(&path)
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&path);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("warning: [MP016] Variable 'unused' is never used"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("1 | let unused = 1;"), "{stderr}");
+    assert!(stderr.contains("|     ^"), "{stderr}");
+
+    let syntax = temp_file("let x = ;\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_mp"))
+        .arg("--lint")
+        .arg(&syntax)
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&syntax);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("error: [MP002]"), "{stderr}");
+}
