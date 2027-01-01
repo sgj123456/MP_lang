@@ -1688,3 +1688,18 @@ fn completion_import_path_requires_import_keyword_boundary() {
     assert!(items.iter().all(|item| item.label != "lib.mp"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn completion_import_path_returns_empty_without_matches() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_import_empty_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("lib.mp"), "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let uri = Uri::from_file_path(&main_path).unwrap().to_string();
+    let items =
+        MpCompleter::new().complete_with_uri("import \"zz", Position::new(0, 10), Some(&uri));
+    assert!(items.is_empty());
+    let unsaved = MpCompleter::new().complete("import \"", Position::new(0, 8));
+    assert!(unsaved.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

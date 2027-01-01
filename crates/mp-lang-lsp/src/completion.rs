@@ -70,10 +70,7 @@ impl MpCompleter {
         let before_cursor: String = current_line.chars().take(char_index).collect();
 
         if let Some((prefix, replace_start)) = import_path_prefix(&before_cursor) {
-            let modules = self.get_import_path_completions(prefix, replace_start, position, uri);
-            if !modules.is_empty() {
-                return modules;
-            }
+            return self.get_import_path_completions(prefix, replace_start, position, uri);
         }
 
         let trimmed = before_cursor.trim_end();
