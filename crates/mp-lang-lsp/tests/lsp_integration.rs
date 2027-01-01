@@ -627,6 +627,57 @@ async fn watched_module_changes_revalidate_open_documents() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn open_module_changes_revalidate_open_importers() {
+    let dir = std::env::temp_dir().join(format!("mp_lsp_open_module_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let lib_path = dir.join("lib.mp");
+    std::fs::write(&lib_path, "let value = 1\n").unwrap();
+    let main_path = dir.join("main.mp");
+    let main_uri = tower_lsp_server::ls_types::Uri::from_file_path(&main_path)
+        .unwrap()
+        .to_string();
+    let lib_uri = tower_lsp_server::ls_types::Uri::from_file_path(lib_path.canonicalize().unwrap())
+        .unwrap()
+        .to_string();
+
+    let (mut service, mut messages) = service_with_recorded_client();
+    request(&mut service, "initialize", json!({"capabilities": {}}), 1).await;
+    notify(&mut service, "initialized", json!(InitializedParams {})).await;
+    open_document(
+        &mut service,
+        &main_uri,
+        "import \"lib.mp\" as lib\nlib.missing",
+    )
+    .await;
+    let initial = wait_for_diagnostics(&mut messages, &main_uri).await;
+    let diagnostics = initial["params"]["diagnostics"]
+        .as_array()
+        .expect("diagnostics array");
+    assert_eq!(diagnostics.len(), 1, "unexpected diagnostics: {initial}");
+    assert_eq!(
+        diagnostics[0]["code"], "MP018",
+        "unexpected diagnostics: {initial}"
+    );
+
+    // Opening the module with unsaved content that adds the export must clear
+    // the importer's MP018 diagnostic without waiting for a disk event.
+    open_document(
+        &mut service,
+        &lib_uri,
+        "let value = 1\nfn missing() { return 2 }\n",
+    )
+    .await;
+    let updated = wait_for_diagnostics(&mut messages, &main_uri).await;
+    assert!(
+        updated["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(Vec::is_empty),
+        "expected MP018 to clear after opening updated module: {updated}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn workspace_symbols_include_disk_files_from_workspace_folders() {
     let dir = std::env::temp_dir().join(format!("mp_lsp_ws_integration_{}", std::process::id()));
     let src = dir.join("src");

@@ -57,6 +57,44 @@ impl MpLanguageServer {
     }
 }
 
+impl MpLanguageServer {
+    async fn publish_with_importers(
+        &self,
+        changed_uri: &str,
+        content: &str,
+        documents: &HashMap<String, String>,
+    ) {
+        self.diagnostics
+            .publish(&self.client, changed_uri, content, documents)
+            .await;
+        self.publish_importers_of(changed_uri, documents).await;
+    }
+
+    async fn publish_importers_of(&self, changed_uri: &str, documents: &HashMap<String, String>) {
+        let Some(target) = changed_uri
+            .parse::<Uri>()
+            .ok()
+            .and_then(|uri| uri.to_file_path().map(|path| path.into_owned()))
+            .and_then(|path| path.canonicalize().ok())
+        else {
+            return;
+        };
+        for (uri, content) in documents {
+            if uri == changed_uri {
+                continue;
+            }
+            if crate::modules::document_import_paths(content, uri)
+                .iter()
+                .any(|path| path == &target)
+            {
+                self.diagnostics
+                    .publish(&self.client, uri, content, documents)
+                    .await;
+            }
+        }
+    }
+}
+
 impl LanguageServer for MpLanguageServer {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
         let mut roots = Vec::new();
@@ -173,8 +211,7 @@ impl LanguageServer for MpLanguageServer {
         }
 
         let documents = self.documents.read().await.clone();
-        self.diagnostics
-            .publish(&self.client, &uri, &content, &documents)
+        self.publish_with_importers(&uri, &content, &documents)
             .await;
     }
 
@@ -192,21 +229,23 @@ impl LanguageServer for MpLanguageServer {
         };
 
         let documents = self.documents.read().await.clone();
-        self.diagnostics
-            .publish(&self.client, &uri, &content, &documents)
+        self.publish_with_importers(&uri, &content, &documents)
             .await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri.to_string();
-        let mut docs = self.documents.write().await;
-        docs.remove(&uri);
-        drop(docs);
+        let documents = {
+            let mut docs = self.documents.write().await;
+            docs.remove(&uri);
+            docs.clone()
+        };
         if let Ok(parsed_uri) = uri.parse() {
             self.client
                 .publish_diagnostics(parsed_uri, Vec::new(), None)
                 .await;
         }
+        self.publish_importers_of(&uri, &documents).await;
     }
 
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {

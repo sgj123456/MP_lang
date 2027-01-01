@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::str::FromStr;
 
 use tower_lsp_server::ls_types::*;
@@ -106,6 +107,32 @@ pub fn module_member_at(tokens: &[Token], line: usize, col: usize) -> Option<(St
         }
     }
     None
+}
+
+/// Resolved paths of modules imported by `content` (used to revalidate open
+/// importers when an imported document changes in memory).
+pub fn document_import_paths(content: &str, uri: &str) -> Vec<PathBuf> {
+    let document = parse_document(content);
+    let mut paths = Vec::new();
+    for (index, token) in document.tokens.iter().enumerate() {
+        if token.kind != TokenKind::Import {
+            continue;
+        }
+        let Some(next) = document.tokens[index + 1..].iter().find(|candidate| {
+            !matches!(
+                candidate.kind,
+                TokenKind::Comment(_) | TokenKind::Newline | TokenKind::Eof
+            )
+        }) else {
+            continue;
+        };
+        if let TokenKind::String(path) = &next.kind
+            && let Some(resolved) = resolve_import_path(path, uri)
+        {
+            paths.push(resolved);
+        }
+    }
+    paths
 }
 
 /// Build `DocumentLink`s for resolvable `import "path"` string tokens in

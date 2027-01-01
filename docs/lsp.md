@@ -136,7 +136,7 @@ LSP `Position.character` 使用 UTF-16 code unit，而 lexer 的 `Span.column`�
 
 ### server
 
-- `did_change` 按顺序应用增量或全量内容变更（UTF-16 范围换算为字节偏移），`did_close` 清理诊断并解析 URI。
+- `did_change` 按顺序应用增量或全量内容变更（UTF-16 范围换算为字节偏移），`did_close` 清理诊断并解析 URI。`did_open`/`did_change` 在发布当前文档诊断后，通过 `modules::document_import_paths` 找出当前打开文档中直接导入该模块的文档并重新发布其诊断（使未保存模块内容变化即时刷新导入方 MP018）；`did_close` 清除当前文档诊断后同样刷新其导入方，使其回退到磁盘模块内容。
 - `formatting` 声明 `documentFormattingProvider`，调用 `MpFormatting::document_formatting`。
 - `range_formatting` 声明 `documentRangeFormattingProvider`：按行范围截取完整行，剥离公共缩进后由 `mp_lang_formatter::format_code` 格式化并恢复缩进；选区无法独立解析时返回空结果，不产生破坏性编辑。
 - 实现 `workspace/symbol`（trait 方法名 `symbol`），跨所有打开的文档及工作区根目录下的 `.mp` 文件搜索符号，并声明 `rename_provider` 支持 `prepareRename`。
