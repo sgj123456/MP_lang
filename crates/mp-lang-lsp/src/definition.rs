@@ -95,7 +95,7 @@ impl MpDefinition {
         {
             return Some(local);
         }
-        let name = self.identifier_at(content, position)?;
+        let name = MpRename::new().unresolved_reference_name(content, position)?;
         if is_builtin_function(&name) {
             return None;
         }

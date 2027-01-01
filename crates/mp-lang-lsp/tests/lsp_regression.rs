@@ -672,6 +672,23 @@ fn goto_definition_falls_back_to_other_open_documents() {
     assert_eq!(location.range.start.line, 0);
     assert_eq!(location.range.start.character, 4);
 
+    let mut other_property = std::collections::HashMap::new();
+    other_property.insert("file:///a.mp".to_string(), "let x = 1;".to_string());
+    let property_doc = "let obj = { \"x\": 2 };\nobj.x";
+    assert!(
+        definition
+            .goto_definition_workspace(
+                property_doc,
+                Position {
+                    line: 1,
+                    character: 4,
+                },
+                "file:///b.mp",
+                &other_property,
+            )
+            .is_none()
+    );
+
     // A local declaration takes precedence over another document.
     documents.insert(
         "file:///b.mp".to_string(),

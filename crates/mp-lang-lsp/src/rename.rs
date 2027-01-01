@@ -226,6 +226,29 @@ impl MpRename {
         })
     }
 
+    /// Return the identifier text when `position` refers to an unresolved
+    /// free reference (eligible for workspace-wide resolution), ignoring
+    /// resolved local bindings, properties, object keys and struct fields.
+    pub fn unresolved_reference_name(&self, content: &str, position: Position) -> Option<String> {
+        let index = build_index(content)?;
+        let document = parse_document(content);
+        let token = identifier_token_at(&document.tokens, position)?;
+        if index
+            .spans
+            .contains_key(&(token.span.line, token.span.column))
+        {
+            return None;
+        }
+        let TokenKind::Identifier(name) = &token.kind else {
+            return None;
+        };
+        index
+            .free_references
+            .get(name)
+            .is_some_and(|spans| spans.contains(&token.span))
+            .then(|| name.clone())
+    }
+
     pub fn prepare_rename_workspace(
         &self,
         content: &str,
